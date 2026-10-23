@@ -1,0 +1,159 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:hugeicons/hugeicons.dart';
+
+import '../../../core/const/app_colors.dart';
+import '../../../shared/widgets/empty_state.dart';
+import '../../../shared/widgets/errors/common_error_widget.dart';
+import '../../tasks/model/task_model.dart';
+import '../../tasks/services/task_service.dart';
+import '../../tasks/widgets/task_card.dart';
+
+/// Opened by tapping one of the "Field Service Overview" tiles on the
+/// Assignee detail screen (Active / Completed / Assigned / Cancelled).
+/// Fetches the exact task list behind that tile's count for [userId], using
+/// the same domain per bucket as [EmployeeStatsService.fetchStats] so the
+/// list always matches the number the user tapped.
+class AssigneeTaskListScreen extends StatefulWidget {
+  final int userId;
+  final String assigneeName;
+  final AssigneeTaskBucket bucket;
+  final String title;
+
+  const AssigneeTaskListScreen({
+    super.key,
+    required this.userId,
+    required this.assigneeName,
+    required this.bucket,
+    required this.title,
+  });
+
+  @override
+  State<AssigneeTaskListScreen> createState() =>
+      _AssigneeTaskListScreenState();
+}
+
+class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
+  final _service = TaskService();
+  List<TaskModel>? _tasks;
+  bool _isLoading = true;
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
+    try {
+      final tasks = await _service.fetchTasksForAssignee(
+        userId: widget.userId,
+        bucket: widget.bucket,
+      );
+      if (!mounted) return;
+      setState(() {
+        _tasks = tasks;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hasError = true;
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
+            color: isDark ? Colors.white : Colors.black,
+          ),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.title,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white : Colors.black,
+              ),
+            ),
+            Text(
+              widget.assigneeName,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? Colors.white60 : Colors.black54,
+              ),
+            ),
+          ],
+        ),
+        systemOverlayStyle:
+            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      ),
+      body: RefreshIndicator(
+        color: primaryColor,
+        onRefresh: _load,
+        child: _buildBody(isDark),
+      ),
+    );
+  }
+
+  Widget _buildBody(bool isDark) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator(color: primaryColor));
+    }
+
+    if (_hasError) {
+      return CommonErrorWidget(
+        title: 'Failed to Load Tasks',
+        message: 'Something went wrong while loading tasks.',
+        onRetry: _load,
+      );
+    }
+
+    final tasks = _tasks ?? const [];
+    if (tasks.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: EmptyState(
+              lottieAsset: 'assets/lotties/empty ghost.json',
+              title: 'No Tasks Found',
+              subtitle: 'No tasks in "${widget.title}" for ${widget.assigneeName}.',
+            ),
+          ),
+        ],
+      );
+    }
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      itemCount: tasks.length,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TaskCard(task: tasks[index], isDark: isDark),
+      ),
+    );
+  }
+}

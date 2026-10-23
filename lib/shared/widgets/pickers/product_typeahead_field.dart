@@ -1,0 +1,146 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
+
+import 'package:mobo_feild_service/core/const/app_colors.dart';
+import '../../../features/tasks/model/task_product_model.dart';
+import '../../../features/tasks/services/task_product_service.dart';
+import 'mobo_typeahead_field.dart';
+
+/// Product search field — thin wrapper around [MoboTypeaheadField].
+class ProductTypeaheadField extends StatelessWidget {
+  final TaskProductService service;
+  final ProductSuggestion? selectedProduct;
+  final ValueChanged<ProductSuggestion?> onChanged;
+  final String Function(int id) imageUrlBuilder;
+  final Map<String, String> imageHeaders;
+  final bool isDark;
+  final String hintText;
+  final bool outlined;
+
+  const ProductTypeaheadField({
+    super.key,
+    required this.service,
+    required this.selectedProduct,
+    required this.onChanged,
+    required this.imageUrlBuilder,
+    required this.imageHeaders,
+    required this.isDark,
+    this.hintText = 'Search product...',
+    this.outlined = false,
+  });
+
+  Future<List<ProductSuggestion>> _search(String pattern) =>
+      service.searchProducts(pattern.trim());
+
+  Widget _avatar(ProductSuggestion product, {double radius = 12}) {
+    return CachedNetworkImage(
+      imageUrl: imageUrlBuilder(product.id),
+      httpHeaders: imageHeaders,
+      imageBuilder: (ctx, img) => CircleAvatar(radius: radius, backgroundImage: img),
+      placeholder: (ctx, url) => CircleAvatar(radius: radius),
+      errorWidget: (ctx, url, err) => CircleAvatar(
+        radius: radius,
+        backgroundColor: primaryColor.withValues(alpha: 0.12),
+        child: Text(
+          product.name.isNotEmpty ? product.name[0].toUpperCase() : '?',
+          style: TextStyle(
+              fontSize: radius - 2, fontWeight: FontWeight.w700, color: primaryColor),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MoboTypeaheadField<ProductSuggestion>(
+      selectedItem: selectedProduct,
+      onChanged: onChanged,
+      isDark: isDark,
+      hintText: hintText,
+      outlined: outlined,
+      emptyText: 'No products found',
+      popupMaxHeight: 240,
+      displayText: (p) => p.name,
+      compareFn: (a, b) => a.id == b.id,
+      suggestionsCallback: _search,
+      unselectedLeadingIcon: Icon(Icons.inventory_2_outlined,
+          size: 17, color: isDark ? Colors.white38 : Colors.black38),
+      selectedLeadingBuilder: (product) =>
+          Padding(padding: const EdgeInsets.all(9), child: _avatar(product)),
+      itemBuilder: (ctx, product) => _ProductTile(
+        product: product,
+        isDark: isDark,
+        imageUrl: imageUrlBuilder(product.id),
+        imageHeaders: imageHeaders,
+      ),
+    );
+  }
+}
+
+class _ProductTile extends StatelessWidget {
+  final ProductSuggestion product;
+  final bool isDark;
+  final String imageUrl;
+  final Map<String, String> imageHeaders;
+
+  const _ProductTile({
+    required this.product,
+    required this.isDark,
+    required this.imageUrl,
+    required this.imageHeaders,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = product.name.isNotEmpty ? product.name[0].toUpperCase() : '?';
+
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: CachedNetworkImage(
+        imageUrl: imageUrl,
+        httpHeaders: imageHeaders,
+        width: 28,
+        height: 28,
+        imageBuilder: (ctx, img) =>
+            CircleAvatar(radius: 14, backgroundImage: img),
+        placeholder: (ctx, url) => Shimmer.fromColors(
+          baseColor: isDark ? Colors.grey[700]! : Colors.grey[300]!,
+          highlightColor: isDark ? Colors.grey[600]! : Colors.grey[100]!,
+          child: const CircleAvatar(radius: 14),
+        ),
+        errorWidget: (ctx, url, err) => CircleAvatar(
+          radius: 14,
+          backgroundColor: primaryColor.withValues(alpha: 0.13),
+          child: Text(
+            initial,
+            style: const TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w700, color: primaryColor),
+          ),
+        ),
+      ),
+      title: Text(
+        product.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: isDark ? Colors.white : Colors.black87),
+      ),
+      subtitle: product.uomName.isNotEmpty
+          ? Text(product.uomName,
+              style: TextStyle(
+                  fontSize: 11, color: isDark ? Colors.white38 : Colors.black38))
+          : null,
+      trailing: Text(
+        product.listPrice.toStringAsFixed(2),
+        style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white54 : Colors.black54),
+      ),
+    );
+  }
+}

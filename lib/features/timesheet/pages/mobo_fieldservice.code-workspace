@@ -1,0 +1,23 @@
+{
+	"folders": [
+		{
+			"path": "../../../.."
+		},
+		{
+			"path": "../../../../../mobo_project_and_timesheet-development"
+		},
+		{
+			"path": "../../../../../mobo_inventory-main"
+		},
+		{
+			"path": "../../../../../mobo_purchase_app"
+		},
+		{
+			"path": "../../../../../mobo_van_sale"
+		},
+		{
+			"path": "../../../../../../odoo19/addons"
+		}
+	],
+	"settings": {}
+}

@@ -1,0 +1,38 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+.idea/
+.claude/
+
+# Dart related
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+
+# Symbol files
+*.aof
+*.map
+*.Summary
+
+# Flutter/Android/iOS specific
+/android/app/debug
+/android/app/profile
+/android/app/release
+/ios/Flutter/App.framework
+/ios/Flutter/Flutter.framework
+/ios/Flutter/Flutter.podspec
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/app.flx
+/ios/Flutter/app.zip
+/ios/Flutter/flutter_assets/
+/ios/ServiceDefinitions
+/lib/generated_plugin_registrant.dart

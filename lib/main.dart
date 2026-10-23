@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'core/const/keys/global_keys.dart';
+import 'core/providers/logout_view_model.dart';
+import 'core/services/session_service.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_provider.dart';
+import 'features/company/providers/company_provider.dart';
+import 'features/login/providers/login_provider.dart';
+import 'features/profile/providers/profile_provider.dart';
+import 'features/tasks/provider/task_provider.dart';
+import 'features/employee/provider/employee_provider.dart';
+import 'features/map/provider/map_provider.dart';
+
+import 'features/dashboard/provider/timesheet_provider.dart';
+import 'features/dashboard/provider/check_in_provider.dart';
+import 'features/dashboard/provider/dashboard_task_provider.dart';
+import 'features/dashboard/provider/task_stats_provider.dart';
+import 'features/review/services/review_service.dart';
+import 'features/settings/providers/settings_provider.dart';
+import 'features/splash/splash_screen.dart';
+import 'features/timesheet/provider/timesheet_list_provider.dart';
+import 'shared/widgets/connectivity_listener_widget.dart';
+
+
+final RouteObserver<ModalRoute<void>> routeObserver =
+RouteObserver<ModalRoute<void>>();
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+
+  runApp(MultiProvider(
+    providers: [
+      ChangeNotifierProvider(create: (_) => TimesheetProvider()),
+      ChangeNotifierProvider(create: (_) => CheckInProvider()),
+      ChangeNotifierProvider(create: (_) => TaskStatsProvider()),
+      ChangeNotifierProvider(create: (_) => TaskProvider()..init()),
+      ChangeNotifierProvider(create: (_) => DashboardTaskProvider()..init()),
+      ChangeNotifierProvider(create: (_) => SettingsProvider()),
+      ChangeNotifierProvider(create: (_) => ThemeProvider()),
+      ChangeNotifierProvider(create: (_) => ProfileProvider()),
+      ChangeNotifierProvider(create: (_) => LogoutViewModel()),
+      ChangeNotifierProvider(create: (_) => AssigneeProvider()),
+      ChangeNotifierProvider(create: (_) => MapProvider()),
+
+      ChangeNotifierProvider(create: (_) => TimesheetListProvider()),
+      ChangeNotifierProvider<LoginProvider>(
+        create: (_) => LoginProvider(),
+      ),
+      ChangeNotifierProvider<SessionService>.value(
+        value: SessionService.instance,
+      ),
+
+      /// Provide CompanyProvider globally and initialize companies on app start
+      ChangeNotifierProvider(
+        create: (_) {
+          final p = CompanyProvider();
+          /// Kick off initial load from server; will show loading in selector
+          p.initialize();
+          return p;
+        },
+      ),
+
+    ],
+      child: const MyApp())
+  );
+}
+
+class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  /// This widget is the root of your application.
+
+
+  @override
+  void initState() {
+    super.initState();
+    /// Track app open for review system after a delay to ensure activity is ready
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(seconds: 2), () {
+        ReviewService().trackAppOpen();
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+
+    return Consumer<ThemeProvider>(
+
+      builder: (context, provider, child) {
+        return ConnectivityListenerWidget(
+          child: MaterialApp(
+            navigatorKey: navigatorKey,
+            navigatorObservers: [routeObserver],
+            scaffoldMessengerKey: scaffoldMessengerKey,
+          title: 'mobo field service',
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: provider.themeMode,
+          debugShowCheckedModeBanner: false,
+          /// Dismiss the keyboard when tapping outside a focused text field,
+          /// on every screen, without needing a per-screen GestureDetector.
+          builder: (context, child) => GestureDetector(
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            behavior: HitTestBehavior.opaque,
+            child: child,
+          ),
+          home: SplashScreen()
+          ),
+        );
+      }
+    );
+  }
+}
+
+
