@@ -99,7 +99,7 @@ class _SignReportState extends State<SignReport> {
           ),
         ),
       ),
-      body: Stack(
+      body: SafeArea(top: false, child: Stack(
         children: [
           InAppWebView(
             initialUrlRequest: URLRequest(url: WebUri(widget.url)),
@@ -153,7 +153,7 @@ class _SignReportState extends State<SignReport> {
           if (_isLoading)
             Center(child: CircularProgressIndicator(color: primaryColor)),
         ],
-      ),
+      )),
     );
   }
 }

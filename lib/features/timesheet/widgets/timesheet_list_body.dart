@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/animations/animations.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 import 'package:provider/provider.dart';
@@ -117,10 +118,13 @@ class _FlatList extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       itemCount: entries.length,
       separatorBuilder: (ctx, i) => const SizedBox(height: 10),
-      itemBuilder: (ctx, i) => TimesheetCard(
-        entry: entries[i],
-        isDark: isDark,
-        onChanged: () => context.read<TimesheetListProvider>().refresh(),
+      itemBuilder: (ctx, i) => FadeSlideIn(
+        index: i,
+        child: TimesheetCard(
+          entry: entries[i],
+          isDark: isDark,
+          onChanged: () => context.read<TimesheetListProvider>().refresh(),
+        ),
       ),
     );
   }

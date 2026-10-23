@@ -82,7 +82,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         systemOverlayStyle:
             isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       ),
-      body: RefreshIndicator(
+      body: SafeArea(top: false, child: RefreshIndicator(
         color: primaryColor,
         onRefresh: _refresh,
         child: _isLoading
@@ -94,7 +94,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                 cardBg: cardBg,
                 shadow: shadow,
               ),
-      ),
+      )),
     );
   }
 }

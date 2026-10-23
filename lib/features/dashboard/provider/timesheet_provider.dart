@@ -1,3 +1,5 @@
+import '../../../core/const/timer_rules.dart';
+import '../../../core/services/timer_notification_service.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
@@ -5,6 +7,24 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../model/project_item_model.dart';
 import '../services/timesheet_service.dart';
+
+/// Keeps the ongoing "timer running" notification in step with the timer.
+extension _TimerNotificationSync on TimesheetProvider {
+  void _syncNotification() {
+    final id = _activeTaskId;
+    if (_stopwatch == null || id == null) {
+      TimerNotificationService.instance.cancel();
+      return;
+    }
+    TimerNotificationService.instance.show(
+      taskId: id,
+      title: _activeTask?.name ?? '',
+      project: _activeTask?.projectName ?? '',
+      elapsed: activeElapsed,
+      paused: _isTimerPaused,
+    );
+  }
+}
 
 class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
   final TimesheetService _service;
@@ -120,6 +140,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _startTicker();
     _persistTimerState();
     notifyListeners();
+    _syncNotification();
   }
 
   void _startTicker() {
@@ -156,6 +177,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _stopwatch!.reset();
     _persistTimerState();
     notifyListeners();
+    _syncNotification();
     // Fire-and-forget: keep Odoo's own timer.timer record paused too, so it
     // stops counting there instead of silently continuing in the background
     // while the app shows the timer paused.
@@ -179,6 +201,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _startTicker();
     _persistTimerState();
     notifyListeners();
+    _syncNotification();
     if (_activeTimesheetId != null) {
       _service.resumeTimer(_activeTimesheetId!);
     }
@@ -197,6 +220,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _lastResumeTime = null;
     _clearPersistedTimerState();
     notifyListeners();
+    _syncNotification();
   }
 
   ///Timer operations
@@ -205,17 +229,10 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     final taskId = _activeTaskId!;
     final timesheetId = _activeTimesheetId!;
-    final elapsed = activeElapsed;
+    final elapsed = minimumTimesheet(activeElapsed);
     final taskName = _activeTask?.name ?? 'Task';
 
     clearGlobalTimer();
-
-    if (elapsed.inSeconds < 60) {
-      // Minimum 1 minute — nothing shorter is a meaningful timesheet entry,
-      // and Odoo would reject a 0 unit_amount anyway — so just drop the
-      // timer instead of attempting a save.
-      return;
-    }
 
     try {
       await _service.stopTimer(
@@ -249,6 +266,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _startTicker();
     _persistTimerState();
     notifyListeners();
+    _syncNotification();
   }
 
   Future<void> _persistTimerState() async {
@@ -347,6 +365,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
         _startTicker();
       }
       notifyListeners();
+      _syncNotification();
     } catch (e) {
       if (kDebugMode)
         print('TimesheetProvider: failed to restore timer state: $e');
@@ -366,16 +385,8 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     required Duration elapsed,
     required String description,
   }) async {
-    if (elapsed.inSeconds < 60) {
-      // Minimum 1 minute — Odoo also rejects a 0 (or negative) unit_amount
-      // on hr.timesheet with a ValidationError, so catch a near-instant
-      // start/stop client-side with a clear message rather than let the
-      // round trip fail.
-      _error =
-          'Timer duration must be at least 1 minute to save a timesheet entry.';
-      notifyListeners();
-      return false;
-    }
+    // Anything under a minute is saved as one minute.
+    elapsed = minimumTimesheet(elapsed);
     _isSubmitting = true;
     _error = null;
     notifyListeners();
@@ -413,6 +424,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _timerStartTime = null;
     _lastResumeTime = null;
     _clearPersistedTimerState();
+    _syncNotification();
     _tasks = [];
     _query = '';
     _error = null;

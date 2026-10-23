@@ -11,6 +11,15 @@ class AppTheme {
     primaryColor: AppColors.primary,
     fontFamily: GoogleFonts.manrope().fontFamily,
     scaffoldBackgroundColor: AppColors.scaffoldLight,
+    // Smooth, consistent page transitions for every MaterialPageRoute:
+    // fade-forwards on Android, the native slide on iOS.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      },
+    ),
+
 
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,
@@ -115,6 +124,15 @@ class AppTheme {
     primaryColor: AppColors.primary,
     fontFamily: GoogleFonts.manrope().fontFamily,
     scaffoldBackgroundColor: AppColors.scaffoldDark,
+    // Smooth, consistent page transitions for every MaterialPageRoute:
+    // fade-forwards on Android, the native slide on iOS.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      },
+    ),
+
 
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,

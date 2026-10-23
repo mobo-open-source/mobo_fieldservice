@@ -16,6 +16,7 @@ import 'features/dashboard/provider/timesheet_provider.dart';
 import 'features/dashboard/provider/check_in_provider.dart';
 import 'features/dashboard/provider/dashboard_task_provider.dart';
 import 'features/dashboard/provider/task_stats_provider.dart';
+import 'core/services/timer_notification_service.dart';
 import 'features/review/services/review_service.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/splash/splash_screen.dart';
@@ -27,6 +28,8 @@ final RouteObserver<ModalRoute<void>> routeObserver =
 RouteObserver<ModalRoute<void>>();
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Running-timer notification (no-op off Android).
+  TimerNotificationService.instance.init();
 
 
   runApp(MultiProvider(

@@ -90,6 +90,7 @@ class _SubtasksContentState extends State<SubtasksContent> {
   void _showAddSubtaskSheet() {
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _AddSubtaskSheet(

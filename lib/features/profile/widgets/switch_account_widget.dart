@@ -1,3 +1,4 @@
+import '../../../shared/widgets/animations/animations.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -565,6 +566,7 @@ class SwitchAccountWidget extends StatelessWidget {
       try {
         return Image.memory(
           const Base64Decoder().convert(imageBase64),
+          frameBuilder: fadeInFrame,
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) {
             return InitialsAvatar(
@@ -600,13 +602,14 @@ class SwitchAccountWidget extends StatelessWidget {
     final database = account?['database'] as String?;
 
     return CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
       imageUrl: avatarUrl,
       cacheKey: '${serverUrl}_${database}_${userId}_avatar',
       httpHeaders: (sessionId != null && sessionId.isNotEmpty)
           ? {'Cookie': 'session_id=$sessionId'}
           : null,
       fit: BoxFit.cover,
-      fadeInDuration: const Duration(milliseconds: 200),
       placeholder: (context, url) {
         return Container(
           color: isDark ? Colors.grey[700] : Colors.grey[100],

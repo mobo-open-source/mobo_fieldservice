@@ -1,3 +1,4 @@
+import 'animations/animations.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -34,7 +35,8 @@ class FullImageScreen extends StatelessWidget {
         child: InteractiveViewer(
           minScale: 0.5,
           maxScale: 4.0,
-          child: Image.memory(imageBytes, fit: BoxFit.contain),
+          child: Image.memory(imageBytes,
+          frameBuilder: fadeInFrame, fit: BoxFit.contain),
         ),
       ),
     );

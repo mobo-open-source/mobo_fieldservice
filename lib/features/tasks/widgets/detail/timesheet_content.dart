@@ -126,6 +126,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
   void _showAddSheet() {
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _TimesheetFormSheet(
@@ -139,6 +140,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
   void _showEditSheet(Map<String, dynamic> entry) {
     showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _TimesheetFormSheet(

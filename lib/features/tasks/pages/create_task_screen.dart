@@ -611,7 +611,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                   color: isDark ? Colors.white : Colors.black87)
           ),
         ),
-        body: _loadingMeta
+        body: SafeArea(top: false, child: _loadingMeta
             ? const Center(
                 child: CircularProgressIndicator(
                     color: primaryColor, strokeWidth: 2.5))
@@ -851,7 +851,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                     child: _createButton(isDark),
                   ),
                 ],
-              ),
+              )),
       ),
       ),
     );

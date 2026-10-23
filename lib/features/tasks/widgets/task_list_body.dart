@@ -4,6 +4,7 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../../shared/widgets/animations/animations.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/errors/common_error_widget.dart';
 import '../model/task_filter.dart';
@@ -19,8 +20,23 @@ class TaskListBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.watch<TaskProvider>();
+    // Cross-fade between loading / error / empty / list instead of popping.
+    final state = p.isLoading
+        ? 'loading'
+        : p.error != null
+            ? 'error'
+            : p.tasks.isEmpty
+                ? 'empty'
+                : 'list';
+    return SmoothSwitcher(
+      stateKey: state,
+      child: _content(context, p),
+    );
+  }
+
+  Widget _content(BuildContext context, TaskProvider p) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final p      = context.watch<TaskProvider>();
 
     if (p.isLoading) {
       return _TaskShimmerList(isDark: isDark);
@@ -62,9 +78,14 @@ class TaskListBody extends StatelessWidget {
               itemCount: grouped['']?.length ?? 0,
               itemBuilder: (_, i) {
                 final task = grouped['']![i];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TaskCard(task: task, isDark: isDark),
+                return FadeSlideIn(
+                  index: i,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: PressableScale(
+                      child: TaskCard(task: task, isDark: isDark),
+                    ),
+                  ),
                 );
               },
             ),
@@ -140,7 +161,9 @@ class _GroupedTaskListState extends State<_GroupedTaskList> {
             children: tasks.map((task) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: TaskCard(task: task, isDark: widget.isDark),
+                child: PressableScale(
+                  child: TaskCard(task: task, isDark: widget.isDark),
+                ),
               );
             }).toList(),
           );

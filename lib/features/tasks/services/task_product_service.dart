@@ -4,6 +4,29 @@ import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../model/task_product_model.dart';
 
+/// The company's travel-fee setup (Odoo 20 Field Service): which product is
+/// billed and whether it's a fixed fee or per distance.
+class TravelFeeConfig {
+  final int productId;
+  final String name;
+  final double unitPrice;
+  final bool perDistance;
+  const TravelFeeConfig({
+    required this.productId,
+    required this.name,
+    required this.unitPrice,
+    required this.perDistance,
+  });
+}
+
+/// A travel fee line the technician added by hand, held aside while the visit
+/// is completed (see [TaskProductService.releaseManualTravelFee]).
+class ManualTravelFee {
+  final double qty;
+  final double price;
+  const ManualTravelFee(this.qty, this.price);
+}
+
 class TaskProductService {
   /// Fetches the FSM material lines for this task.
   /// Resolves the sale_order_id from the task first, then reads lines
@@ -202,6 +225,165 @@ class TaskProductService {
     }
   }
 
+  /// Odoo 20 only: the company's travel-fee product, or null when travel
+  /// fees are switched off / not available on this server.
+  Future<TravelFeeConfig?> fetchTravelFeeConfig() async {
+    if (!await FsmGateway.isPlanning()) return null;
+    try {
+      final session = await OdooSessionManager.getCurrentSession();
+      final companyId = session?.companyId;
+      if (companyId == null) return null;
+      final rows = await OdooSessionManager.callKwWithCompany({
+        'model': 'res.company',
+        'method': 'read',
+        'args': [
+          [companyId],
+          [
+            'field_service_travel_fees',
+            'field_service_travel_fees_mode',
+            'travel_time_invoicing_product_id',
+          ],
+        ],
+        'kwargs': {},
+      });
+      if (rows is! List || rows.isEmpty) return null;
+      final c = rows.first as Map<String, dynamic>;
+      final tmpl = c['travel_time_invoicing_product_id'];
+      if (c['field_service_travel_fees'] != true ||
+          tmpl is! List ||
+          tmpl.isEmpty) {
+        return null;
+      }
+      final products = await OdooSessionManager.callKwWithCompany({
+        'model': 'product.product',
+        'method': 'search_read',
+        'args': [
+          [
+            ['product_tmpl_id', '=', tmpl.first],
+          ],
+        ],
+        'kwargs': {
+          'fields': ['id', 'name', 'list_price'],
+          'limit': 1,
+        },
+      });
+      if (products is! List || products.isEmpty) return null;
+      final p = products.first as Map<String, dynamic>;
+      return TravelFeeConfig(
+        productId: (p['id'] as num).toInt(),
+        name: p['name']?.toString() ?? 'Travel fee',
+        unitPrice: (p['list_price'] as num?)?.toDouble() ?? 0.0,
+        perDistance: c['field_service_travel_fees_mode'] == 'distance',
+      );
+    } catch (e) {
+      debugPrint('TaskProductService.fetchTravelFeeConfig failed: $e');
+      return null;
+    }
+  }
+
+  /// Set when completing a visit could not keep a hand-added travel fee; the
+  /// screen shows it once, then clears it.
+  static String? lastTravelFeeNote;
+
+  Future<bool> _slotUnderWarranty(int slotId) async {
+    final slotFields = await FsmGateway.slotFieldNames();
+    if (!slotFields.contains('under_warranty')) return false;
+    final rows = await OdooSessionManager.callKwWithCompany({
+      'model': 'planning.slot',
+      'method': 'read',
+      'args': [
+        [slotId],
+        ['under_warranty'],
+      ],
+      'kwargs': {},
+    });
+    return rows is List &&
+        rows.isNotEmpty &&
+        (rows.first as Map)['under_warranty'] == true;
+  }
+
+  /// Odoo adds its own travel fee when a visit is completed and doesn't look
+  /// for one added earlier, which would leave two fee lines. So a hand-added
+  /// fee is taken off just before completion (returned here) and checked
+  /// again right after by [restoreTravelFee]: if Odoo added its own, nothing
+  /// more is done; if it couldn't, the technician's fee is put back.
+  /// Returns null when there is nothing to hold aside (no fee, travel fees
+  /// off, or under warranty -- Odoo adds none then).
+  Future<ManualTravelFee?> releaseManualTravelFee(int slotId) async {
+    lastTravelFeeNote = null;
+    if (!await FsmGateway.isPlanning()) return null;
+    try {
+      final cfg = await fetchTravelFeeConfig();
+      if (cfg == null || await _slotUnderWarranty(slotId)) return null;
+      final mine = (await _fetchLinesPlanning(slotId))
+          .where((l) => l.productId == cfg.productId)
+          .toList();
+      if (mine.isEmpty) return null;
+
+      final fee = ManualTravelFee(
+        mine.fold<double>(0, (sum, l) => sum + l.qty),
+        mine.first.priceUnit,
+      );
+      for (final line in mine) {
+        if (!await deleteLine(line.id)) {
+          // Couldn't take it off: leave things as they are.
+          return null;
+        }
+      }
+      return fee;
+    } catch (e) {
+      debugPrint('TaskProductService.releaseManualTravelFee failed: $e');
+      return null;
+    }
+  }
+
+  /// Second half of [releaseManualTravelFee].
+  Future<void> restoreTravelFee(
+    int slotId,
+    ManualTravelFee? fee, {
+    required bool completed,
+  }) async {
+    if (fee == null) return;
+    try {
+      final cfg = await fetchTravelFeeConfig();
+      if (cfg == null) return;
+      if (completed) {
+        final lines = await _fetchLinesPlanning(slotId);
+        if (lines.any((l) => l.productId == cfg.productId)) return;
+      }
+      final id = await _addLinePlanning(
+        slotId: slotId,
+        productId: cfg.productId,
+        qty: fee.qty,
+        priceUnit: fee.price,
+      );
+      if (id == null) {
+        lastTravelFeeNote =
+            'The travel fee you added could not be kept. Please add it again.';
+      }
+    } catch (e) {
+      debugPrint('TaskProductService.restoreTravelFee failed: $e');
+      lastTravelFeeNote =
+          'The travel fee you added could not be kept. Please add it again.';
+    }
+  }
+
+  /// Adds the travel fee to the visit's sale order. Returns null on success,
+  /// or a message.
+  Future<String?> addTravelFee({
+    required int slotId,
+    required TravelFeeConfig config,
+    required double qty,
+  }) async {
+    final id = await _addLinePlanning(
+      slotId: slotId,
+      productId: config.productId,
+      qty: qty,
+      priceUnit: config.unitPrice,
+    );
+    return id == null ? 'Failed to add the travel fee.' : null;
+  }
+
   List<dynamic> _eligibleDomain() => [
     ['sale_ok', '=', true],
     ['active', '=', true],
@@ -214,10 +396,48 @@ class TaskProductService {
     ['service_type', '=', 'manual'],
   ];
 
+  /// Odoo 20 only: the same extra limits Odoo's own material list applies --
+  /// products of the visit's company (or shared ones), and never the travel
+  /// fee product (that one has its own button).
+  Future<List<dynamic>> _planningMaterialLimits() async {
+    if (!await FsmGateway.isPlanning()) return const [];
+    final out = <dynamic>[];
+    try {
+      final companyId = await OdooSessionManager.getSelectedCompanyId();
+      if (companyId != null) {
+        out.add(['company_id', 'in', [companyId, false]]);
+      }
+      final travel = await _cachedTravelConfig();
+      if (travel != null) out.add(['id', '!=', travel.productId]);
+    } catch (_) {}
+    return out;
+  }
+
+  // The travel setup rarely changes: avoid two extra requests per keystroke.
+  static TravelFeeConfig? _travelCacheValue;
+  static int? _travelCacheCompany;
+  static DateTime? _travelCacheAt;
+
+  Future<TravelFeeConfig?> _cachedTravelConfig() async {
+    final company = await OdooSessionManager.getSelectedCompanyId();
+    final at = _travelCacheAt;
+    if (at != null &&
+        _travelCacheCompany == company &&
+        DateTime.now().difference(at) < const Duration(minutes: 10)) {
+      return _travelCacheValue;
+    }
+    final cfg = await fetchTravelFeeConfig();
+    _travelCacheValue = cfg;
+    _travelCacheCompany = company;
+    _travelCacheAt = DateTime.now();
+    return cfg;
+  }
+
   Future<List<ProductSuggestion>> searchProducts(String query) async {
     try {
       final domain = [
         ..._eligibleDomain(),
+        ...await _planningMaterialLimits(),
         if (query.isNotEmpty) ['name', 'ilike', query],
       ];
       final result = await OdooSessionManager.callKwWithCompany({
@@ -254,6 +474,7 @@ class TaskProductService {
       'args': [
         [
           ..._eligibleDomain(),
+          ...await _planningMaterialLimits(),
           '|',
           ['barcode', '=', value],
           ['default_code', '=', value],
@@ -407,6 +628,7 @@ class TaskProductService {
     required double priceUnit,
   }) async {
     try {
+      final slotFields = await FsmGateway.slotFieldNames();
       final companyId = await OdooSessionManager.getSelectedCompanyId();
       final allowedCompanyIds = companyId != null ? [companyId] : null;
 
@@ -420,7 +642,11 @@ class TaskProductService {
             ],
           ],
           'kwargs': {
-            'fields': ['sale_order_id', 'partner_id'],
+            'fields': [
+              'sale_order_id',
+              'partner_id',
+              if (slotFields.contains('under_warranty')) 'under_warranty',
+            ],
             'limit': 1,
           },
         },
@@ -471,10 +697,15 @@ class TaskProductService {
         );
       }
 
+      /// Same rule as Odoo 20's own product catalog: a visit under warranty
+      /// is not billed for materials, so the line is created at price 0
+      /// (the quantity still counts, and stock still moves).
+      final underWarranty = slotRes.first['under_warranty'] == true;
+
       final vals = <String, dynamic>{
         'product_id': productId,
         'product_uom_qty': qty,
-        'price_unit': priceUnit,
+        'price_unit': underWarranty ? 0.0 : priceUnit,
         'planning_slot_id': slotId,
         'order_id': orderId,
       };

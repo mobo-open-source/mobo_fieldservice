@@ -114,6 +114,7 @@ class FilterBottomSheet<F, G> extends StatefulWidget {
 
     return showModalBottomSheet(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => sheet(false),

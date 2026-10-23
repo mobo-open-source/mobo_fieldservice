@@ -237,6 +237,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     if (screenSize.width < 1000) {
       await showModalBottomSheet(
         context: context,
+      useSafeArea: true,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
         builder: (context) {
@@ -248,7 +249,10 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
                 top: Radius.circular(16),
               ),
             ),
-            padding: const EdgeInsets.only(top: 8, bottom: 16),
+            padding: EdgeInsets.only(
+              top: 8,
+              bottom: 16 + MediaQuery.of(context).padding.bottom,
+            ),
             child: _CompanyDropdownContent(
               provider: provider,
               onCompanyChanged: widget.onCompanyChanged,

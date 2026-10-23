@@ -108,11 +108,11 @@ class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
         systemOverlayStyle:
             isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       ),
-      body: RefreshIndicator(
+      body: SafeArea(top: false, child: RefreshIndicator(
         color: primaryColor,
         onRefresh: _load,
         child: _buildBody(isDark),
-      ),
+      )),
     );
   }
 

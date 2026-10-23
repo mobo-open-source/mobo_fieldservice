@@ -1,4 +1,5 @@
 import '../shared/widgets/avatars/profile_avatar.dart';
+import 'package:mobo_feild_service/shared/helper/timer_switch.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,9 @@ import '../core/const/app_colors.dart';
 import '../core/services/dropdown_cache_service.dart';
 import '../core/services/odoo_session_manager.dart';
 import '../core/services/connectivity_service.dart';
+import '../core/services/timer_notification_service.dart';
+import '../features/tasks/pages/task_detail_screen.dart';
+import '../features/tasks/services/task_service.dart';
 import '../core/services/database_expiry_service.dart';
 import '../core/services/timesheet_availability_service.dart';
 import '../shared/widgets/dialogs/access_denied_dialog.dart';
@@ -61,6 +65,14 @@ class _HomeScaffoldState extends State<HomeScaffold>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
+    // Running-timer notification: open the task it points at (also handles
+    // the app having been started by tapping it).
+    TimerNotificationService.instance.pendingIntent.addListener(
+      _onTimerNotification,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onTimerNotification());
+
+
     /// Start connectivity/internet monitoring and seed current server URL
     ConnectivityService.instance.startMonitoring();
     OdooSessionManager.getCurrentSession().then((session) {
@@ -95,8 +107,37 @@ class _HomeScaffoldState extends State<HomeScaffold>
 
   @override
   void dispose() {
+    TimerNotificationService.instance.pendingIntent.removeListener(
+      _onTimerNotification,
+    );
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Opens the task behind a tapped running-timer notification. "Stop work"
+  /// / "Finish task" start that flow on the task page (both need a photo).
+  Future<void> _onTimerNotification() async {
+    final service = TimerNotificationService.instance;
+    final intent = service.pendingIntent.value;
+    if (intent == null || !mounted) return;
+    service.pendingIntent.value = null;
+
+    final task = await TaskService().fetchTaskById(intent.taskId);
+    if (task == null || !mounted) {
+      if (mounted) {
+        CustomSnackbar.showError(context, 'Could not open the running task.');
+      }
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TaskDetailScreen(
+          task: task,
+          autoTimerAction: intent.action == 'open' ? null : intent.action,
+        ),
+      ),
+    );
   }
 
   @override
@@ -303,7 +344,9 @@ class _HomeScaffoldState extends State<HomeScaffold>
           /// leaving the bottom bar squeezed under a now-short, wide
           /// screen. Portrait is untouched below.
           body: isLandscape
-              ? Row(
+              // Keep the rail and content clear of a camera cut-out / the
+              // gesture bar when the phone is turned sideways.
+              ? SafeArea(top: false, child: Row(
                   children: [
                     AppNavigationRail(
                       currentIndex: activeIndex,
@@ -319,7 +362,7 @@ class _HomeScaffoldState extends State<HomeScaffold>
                       ),
                     ),
                   ],
-                )
+                ))
               : pages,
           floatingActionButton: activeIndex == 0
               ? const _DashboardFab()
@@ -513,9 +556,12 @@ class _DashboardFabState extends State<_DashboardFab> {
 
     final timerProv = context.read<TimesheetProvider>();
 
-    if (timerProv.isTimerRunning) {
-      await timerProv.autoStopAndSaveRunningTimer();
+    // Another timer is running: ask whether to save or discard it first.
+    if (!await TimerSwitch.resolve(context, timerProv, newTaskId: task.id)) {
+      if (mounted) setState(() => _isStarting = false);
+      return;
     }
+    if (!mounted) return;
 
     final timesheetId = await _service.startTimer(task.id);
     if (!mounted) return;
@@ -661,9 +707,12 @@ class _TimesheetFabState extends State<_TimesheetFab> {
 
     final timerProv = context.read<TimesheetProvider>();
 
-    if (timerProv.isTimerRunning) {
-      await timerProv.autoStopAndSaveRunningTimer();
+    // Another timer is running: ask whether to save or discard it first.
+    if (!await TimerSwitch.resolve(context, timerProv, newTaskId: task.id)) {
+      if (mounted) setState(() => _isStarting = false);
+      return;
     }
+    if (!mounted) return;
 
     final timesheetId = await _service.startTimer(task.id);
     if (!mounted) return;

@@ -2,14 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:open_file/open_file.dart';
 import 'package:pdfx/pdfx.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../core/const/app_colors.dart';
 
 /// In-app viewer for a downloaded Field Service report (PDF): pinch to
-/// zoom, swipe between pages, share, or open in another app.
+/// zoom and swipe between pages. View only: no download or share actions.
 class ReportViewerScreen extends StatefulWidget {
   final File file;
   final String title;
@@ -36,13 +34,6 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
     _controller.dispose();
     super.dispose();
   }
-
-  Future<void> _share() => SharePlus.instance.share(
-    ShareParams(
-      files: [XFile(widget.file.path, mimeType: 'application/pdf')],
-      subject: 'Field Service Report: ${widget.title}',
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -88,29 +79,8 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Open in another app',
-            onPressed: () => OpenFile.open(widget.file.path),
-            icon: HugeIcon(
-              icon: HugeIcons.strokeRoundedLinkSquare02,
-              color: fg,
-              size: 22,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Share',
-            onPressed: _share,
-            icon: HugeIcon(
-              icon: HugeIcons.strokeRoundedShare08,
-              color: fg,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
       ),
-      body: PdfViewPinch(
+      body: SafeArea(top: false, child: PdfViewPinch(
         controller: _controller,
         backgroundDecoration: BoxDecoration(
           color: isDark ? const Color(0xFF121212) : const Color(0xFFF1F2F4),
@@ -134,17 +104,12 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 15, color: fg),
                   ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: () => OpenFile.open(widget.file.path),
-                    child: const Text('Open in another app'),
-                  ),
                 ],
               ),
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

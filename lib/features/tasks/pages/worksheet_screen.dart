@@ -1,3 +1,4 @@
+import '../../../shared/widgets/animations/animations.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -271,7 +272,7 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
       child: Scaffold(
         backgroundColor: bg,
         appBar: _buildAppBar(isDark, bg),
-        body: _buildBody(isDark),
+        body: SafeArea(top: false, child: _buildBody(isDark)),
         bottomNavigationBar:
             (!_loadingAction &&
                 !_loadingFields &&
@@ -1554,6 +1555,7 @@ class _SignatureFieldState extends State<_SignatureField> {
                 borderRadius: BorderRadius.circular(12),
                 child: Image.memory(
                   base64Decode(val.toString()),
+          frameBuilder: fadeInFrame,
                   width: double.infinity,
                   height: 180,
                   fit: BoxFit.contain,
@@ -1788,6 +1790,7 @@ class _BinaryField extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             child: Image.memory(
               base64Decode(val.toString()),
+          frameBuilder: fadeInFrame,
               width: double.infinity,
               height: 180,
               fit: BoxFit.cover,

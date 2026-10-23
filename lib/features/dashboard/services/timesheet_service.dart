@@ -1,3 +1,5 @@
+import '../../../core/const/required_modules.dart';
+import '../../../core/const/timer_rules.dart';
 import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/planning_fsm_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
@@ -30,7 +32,8 @@ class TimesheetService {
         !await FsmGateway.hasAnalyticLineSlotLink()) {
       return 'Logged under the general Field Service project — this '
           'server can\'t link it to the specific visit. Ask your '
-          'administrator about the Field Service - Sale - Timesheet module.';
+          'administrator to install the '
+          '${RequiredModules.fieldServiceTimesheet.label} module.';
     }
     return null;
   }
@@ -117,9 +120,11 @@ class TimesheetService {
         projectId = await PlanningFsmService.timesheetProjectId();
         if (projectId == null) {
           lastError =
-              'Timesheets aren\'t set up for Field Service on this '
-              'server yet (no Field Service project configured). Ask your '
-              'administrator to enable it.';
+              'No Field Service project is set up for timesheets. Please ask '
+              'your administrator to install the '
+              '${RequiredModules.fieldServiceTimesheet.label} module (it '
+              'creates the Field Service project) or to set a project with '
+              'timesheets enabled.';
           lastErrorIsInfo = true;
           return null;
         }
@@ -236,15 +241,10 @@ class TimesheetService {
     required Duration elapsed,
     required String description,
   }) async {
-    // Minimum 1 minute — mirrors Odoo's server-side rejection of a 0 (or
-    // negative) unit_amount on hr.timesheet — the provider already guards
-    // this, but keep it here too so no future caller can slip through.
+    // Anything under a minute is saved as one minute (Odoo rejects 0).
+    elapsed = minimumTimesheet(elapsed);
     lastError = null;
     lastErrorIsInfo = false;
-    if (elapsed.inSeconds < 60) {
-      lastError = 'Time recorded must be at least 1 minute.';
-      return false;
-    }
     try {
       final session = await OdooSessionManager.getCurrentSession();
       if (session == null) {
@@ -256,33 +256,42 @@ class TimesheetService {
       final unitAmount = elapsed.inSeconds / 3600.0;
 
       /// Step 1 — find and clear the timer.timer record directly
-      /// (action_timer_stop opens a wizard in the web UI, doesn't stop via RPC cleanly)
-      final timers = await OdooSessionManager.callKwWithCompany({
-        'model': 'timer.timer',
-        'method': 'search_read',
-        'args': [
-          [
-            ['res_model', '=', 'account.analytic.line'],
-            ['res_id', '=', realId],
-            ['user_id', '=', session.userId],
-          ],
-        ],
-        'kwargs': {
-          'fields': ['id'],
-          'limit': 1,
-        },
-      });
+      /// (action_timer_stop opens a wizard in the web UI, doesn't stop via RPC cleanly).
+      /// Odoo 20 visits never get a server-side timer (the timer lives in the
+      /// app), so there is nothing to clear there -- and the `timer` model may
+      /// not even be installed, which would make this lookup fail the save.
+      if (!await FsmGateway.isPlanning()) {
+        try {
+          final timers = await OdooSessionManager.callKwWithCompany({
+            'model': 'timer.timer',
+            'method': 'search_read',
+            'args': [
+              [
+                ['res_model', '=', 'account.analytic.line'],
+                ['res_id', '=', realId],
+                ['user_id', '=', session.userId],
+              ],
+            ],
+            'kwargs': {
+              'fields': ['id'],
+              'limit': 1,
+            },
+          });
 
-      if (timers is List && timers.isNotEmpty) {
-        final timerId = (timers[0]['id'] as num).toInt();
-        await OdooSessionManager.callKwWithCompany({
-          'model': 'timer.timer',
-          'method': 'unlink',
-          'args': [
-            [timerId],
-          ],
-          'kwargs': {},
-        });
+          if (timers is List && timers.isNotEmpty) {
+            final timerId = (timers[0]['id'] as num).toInt();
+            await OdooSessionManager.callKwWithCompany({
+              'model': 'timer.timer',
+              'method': 'unlink',
+              'args': [
+                [timerId],
+              ],
+              'kwargs': {},
+            });
+          }
+        } catch (_) {
+          // A leftover server timer must not block saving the hours below.
+        }
       }
 
       /// Step 2 — write unit_amount + description on the analytic line
@@ -410,9 +419,11 @@ class TimesheetService {
       if (await FsmGateway.isPlanning()) {
         if (await PlanningFsmService.timesheetProjectId() == null) {
           lastError =
-              'Timesheets aren\'t set up for Field Service on this '
-              'server yet (no Field Service project configured). Ask your '
-              'administrator to enable it.';
+              'No Field Service project is set up for timesheets. Please ask '
+              'your administrator to install the '
+              '${RequiredModules.fieldServiceTimesheet.label} module (it '
+              'creates the Field Service project) or to set a project with '
+              'timesheets enabled.';
           lastErrorIsInfo = true;
           return false;
         }

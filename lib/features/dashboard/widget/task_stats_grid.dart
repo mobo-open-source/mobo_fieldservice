@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/animations/animations.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:provider/provider.dart';
 
@@ -439,8 +440,9 @@ class _StatCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '$count',
+                  // Counts up to the figure (and between values on refresh).
+                  AnimatedCount(
+                    value: count,
                     style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,

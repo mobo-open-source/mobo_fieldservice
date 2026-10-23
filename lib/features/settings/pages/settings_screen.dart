@@ -508,7 +508,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
-      body: Consumer<SettingsProvider>(
+      body: SafeArea(top: false, child: Consumer<SettingsProvider>(
         builder: (context, settingsProvider, child) {
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -738,7 +738,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           );
         },
-      ),
+      )),
     );
   }
 }

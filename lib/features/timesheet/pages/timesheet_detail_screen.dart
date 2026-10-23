@@ -452,7 +452,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
           ],
         ],
       ),
-      body: Column(
+      body: SafeArea(top: false, child: Column(
         children: [
           Expanded(
             child: ListView(
@@ -635,7 +635,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
                   enabled: _canSave, saving: _saving, onTap: _save),
             ),
         ],
-      ),
+      )),
       ),
     );
   }

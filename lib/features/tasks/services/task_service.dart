@@ -8,6 +8,7 @@ import '../../../core/services/planning_fsm_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../model/task_filter.dart';
 import '../model/task_model.dart';
+import 'task_product_service.dart';
 
 /// Extracts the human-readable message from an OdooException.
 /// The exception's [error] field is a Map like:
@@ -1512,13 +1513,20 @@ class TaskService {
 
   Future<String?> markTaskAsDone(int taskId) async {
     if (await FsmGateway.isPlanning()) {
+      // Odoo adds its own travel fee on completion: keep a hand-added one
+      // from being doubled (see TaskProductService.releaseManualTravelFee).
+      final products = TaskProductService();
+      final heldFee = await products.releaseManualTravelFee(taskId);
+      String? error;
       try {
-        return await FsmGateway.completeTask(taskId);
+        error = await FsmGateway.completeTask(taskId);
       } on OdooException catch (e) {
-        return _odooErrorMessage(e);
+        error = _odooErrorMessage(e);
       } catch (e) {
-        return e.toString();
+        error = e.toString();
       }
+      await products.restoreTravelFee(taskId, heldFee, completed: error == null);
+      return error;
     }
     try {
       final result = await OdooSessionManager.callKwWithCompany({
@@ -1604,7 +1612,15 @@ class TaskService {
     bool worksheetEnabled = false;
     bool warrantyEnabled = false;
     if (await FsmGateway.isPlanning()) {
-      return (worksheetEnabled: false, warrantyEnabled: false);
+      /// Odoo 20 visits carry `under_warranty` once the Field Service
+      /// timesheet add-on is installed -- show the toggle in that case.
+      final slotFields = await FsmGateway.slotFieldNames();
+      // Odoo shows Under Warranty (it zeroes billing) only to Planning
+      // managers, so the app does too.
+      final canSet =
+          slotFields.contains('under_warranty') &&
+          await FsmGateway.isPlanningManager();
+      return (worksheetEnabled: false, warrantyEnabled: canSet);
     }
 
     /// Step 1: probe only the two specific fields — if the module isn't installed
@@ -1792,22 +1808,36 @@ class TaskService {
       final session = await OdooSessionManager.getCurrentSession();
       if (session == null) throw Exception('Session not found');
 
-      final report = await OdooSessionManager.safeCallKw({
-        'model': 'ir.actions.report',
-        'method': 'search_read',
-        'args': [
-          [
-            ['model', '=', 'planning.slot'],
-            ['report_type', '=', 'qweb-pdf'],
-          ],
-        ],
-        'kwargs': {
-          'fields': ['report_name'],
-          'limit': 1,
-        },
-      });
-      if (report == null || report is! List || report.isEmpty) {
-        throw Exception('No PDF report is configured for this visit.');
+      /// A visit has more than one PDF report (e.g. the "Planning" schedule
+      /// besides the "Field Service Report"), so ask for the Field Service
+      /// one by its technical name instead of taking whichever sorts first.
+      Future<dynamic> findReport(List<dynamic> extra) =>
+          OdooSessionManager.safeCallKw({
+            'model': 'ir.actions.report',
+            'method': 'search_read',
+            'args': [
+              [
+                ['model', '=', 'planning.slot'],
+                ['report_type', '=', 'qweb-pdf'],
+                ...extra,
+              ],
+            ],
+            'kwargs': {
+              'fields': ['report_name'],
+              'limit': 1,
+            },
+          });
+
+      var report = await findReport([
+        ['report_name', '=', 'planning_field_service.worksheet_custom'],
+      ]);
+      if (report is! List || report.isEmpty) {
+        report = await findReport([
+          ['name', 'ilike', 'field service'],
+        ]);
+      }
+      if (report is! List || report.isEmpty) {
+        throw Exception('No Field Service report is configured for this visit.');
       }
       final reportName = report.first['report_name']?.toString();
       if (reportName == null || reportName.isEmpty) {

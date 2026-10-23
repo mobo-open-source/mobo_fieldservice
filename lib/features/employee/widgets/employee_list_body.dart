@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/animations/animations.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:provider/provider.dart';
 import '../../../core/const/app_colors.dart';
@@ -59,16 +60,21 @@ class AssigneeListBody extends StatelessWidget {
               itemCount: grouped['']?.length ?? 0,
               itemBuilder: (_, i) {
                 final a = grouped['']![i];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => EmployeeDetailScreen(assignee: a),
+                return FadeSlideIn(
+                  index: i,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: GestureDetector(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => EmployeeDetailScreen(assignee: a),
+                        ),
+                      ),
+                      child: PressableScale(
+                        child: AssigneeCard(assignee: a, isDark: isDark),
                       ),
                     ),
-                    child: AssigneeCard(assignee: a, isDark: isDark),
                   ),
                 );
               },
@@ -81,10 +87,7 @@ class _GroupedAssigneeList extends StatefulWidget {
   final Map<String, List<AssigneeModel>> grouped;
   final bool isDark;
 
-  const _GroupedAssigneeList({
-    required this.grouped,
-    required this.isDark,
-  });
+  const _GroupedAssigneeList({required this.grouped, required this.isDark});
 
   @override
   State<_GroupedAssigneeList> createState() => _GroupedAssigneeListState();

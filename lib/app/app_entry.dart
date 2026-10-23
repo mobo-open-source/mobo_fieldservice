@@ -114,13 +114,17 @@ class _AppEntryState extends State<AppEntry> {
 
           if (!fieldServiceInstalled) {
             final missing = <String>[
-              if (!hasTaskFsm) 'Field Service',
-              if (!names.contains('hr_attendance')) 'HR Attendance',
+              if (!hasTaskFsm)
+                '"Field Service" — industry_fsm (Odoo 17 to 19) or '
+                    'planning_field_service (Odoo 20)',
+              if (!names.contains('hr_attendance'))
+                '"Attendances" — hr_attendance',
             ];
             moduleMissingMessage =
-                'The required ${missing.join(' and ')} module'
-                '${missing.length > 1 ? 's are' : ' is'} not installed. '
-                'Please contact your administrator to enable '
+                'The required module${missing.length > 1 ? 's are' : ' is'} '
+                'not installed on the server:\n\n'
+                '${missing.map((m) => '• $m').join('\n')}\n\n'
+                'Please ask your administrator to install '
                 '${missing.length > 1 ? 'them' : 'it'}.';
           }
 
@@ -280,8 +284,11 @@ class _AppEntryState extends State<AppEntry> {
                 builder: (_) => RequiredModuleMissingDialog(
                   message:
                       moduleMissingMessage ??
-                      'The required "Field Service" or "HR Attendance" module is not installed. '
-                          'Please contact your administrator to enable them.',
+                      'The required modules are not installed on the server:\n\n'
+                          '• "Field Service" — industry_fsm (Odoo 17 to 19) or '
+                          'planning_field_service (Odoo 20)\n'
+                          '• "Attendances" — hr_attendance\n\n'
+                          'Please ask your administrator to install them.',
                 ),
               );
             });

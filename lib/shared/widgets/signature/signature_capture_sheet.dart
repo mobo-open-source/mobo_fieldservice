@@ -1,3 +1,4 @@
+import '../animations/animations.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -41,6 +42,7 @@ class SignatureCaptureSheet extends StatefulWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet<SignatureCaptureResult>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => SignatureCaptureSheet(
@@ -316,6 +318,7 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
                     borderRadius: BorderRadius.circular(13),
                     child: Image.memory(
                       base64Decode(_savedBase64!),
+          frameBuilder: fadeInFrame,
                       fit: BoxFit.contain,
                     ),
                   ),

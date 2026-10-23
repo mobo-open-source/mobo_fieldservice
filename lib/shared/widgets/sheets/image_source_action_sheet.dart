@@ -12,11 +12,12 @@ void showImageSourceActionSheet(
   final isDark = Theme.of(context).brightness == Brightness.dark;
   showModalBottomSheet(
     context: context,
+      useSafeArea: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
     backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-    builder: (context) => Column(
+    builder: (context) => SafeArea(top: false, child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 8),
@@ -76,6 +77,6 @@ void showImageSourceActionSheet(
         ),
         const SizedBox(height: 8),
       ],
-    ),
+    )),
   );
 }

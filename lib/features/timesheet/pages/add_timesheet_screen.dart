@@ -284,7 +284,7 @@ class _AddTimesheetScreenState extends State<AddTimesheetScreen> {
                     fontWeight: FontWeight.w700,
                     color: isDark ? Colors.white : Colors.black87)),
           ),
-      body: Column(
+      body: SafeArea(top: false, child: Column(
         children: [
           Expanded(
             child: ListView(
@@ -399,7 +399,7 @@ class _AddTimesheetScreenState extends State<AddTimesheetScreen> {
             ),
           ),
         ],
-      ),
+      )),
       ),
     );
   }

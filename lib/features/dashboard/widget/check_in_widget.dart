@@ -261,7 +261,7 @@ class _UnavailableInfo extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          'The Attendance app is not installed on this server.',
+          'The "Attendances" module (hr_attendance) is not installed on this server.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Colors.grey.shade500,
             fontWeight: FontWeight.w500,

@@ -24,14 +24,20 @@ import '../../map/provider/map_provider.dart';
 import 'sign_report_screen.dart';
 import 'worksheet_screen.dart';
 import 'report_viewer_screen.dart';
+import 'task_sale_orders_screen.dart';
+import '../services/sale_order_service.dart';
+import '../services/task_product_service.dart';
 import '../../../shared/widgets/signature/signature_capture_sheet.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:mobo_feild_service/shared/widgets/loaders/loading_widget.dart';
 import 'package:mobo_feild_service/shared/widgets/dialogs/common_dialog.dart';
 
 class TaskDetailScreen extends StatefulWidget {
   final TaskModel task;
-  const TaskDetailScreen({super.key, required this.task});
+
+  /// Opened from the running-timer notification: 'stop' or 'finish' starts
+  /// that flow straight away (photo, then save / complete).
+  final String? autoTimerAction;
+  const TaskDetailScreen({super.key, required this.task, this.autoTimerAction});
 
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
@@ -41,6 +47,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   final _service = TaskService();
   late TaskModel _task;
   bool _isLoading = false;
+  String? _pendingTimerAction;
+
+  /// How many sale orders are linked to this task / visit (0 hides the
+  /// "Sale Order" menu entry).
+  int _saleOrderCount = 0;
   int _tabIndex = 0;
   late final PageController _pageController;
   int _refreshKey = 0;
@@ -55,8 +66,27 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   void initState() {
     super.initState();
     _task = widget.task;
+    _pendingTimerAction = widget.autoTimerAction;
     _pageController = PageController(initialPage: _tabIndex);
     _fetchFsmSettings();
+    _loadSaleOrderCount();
+  }
+
+  Future<void> _loadSaleOrderCount() async {
+    final count = await SaleOrderService().countLinkedOrders(_task.id);
+    if (mounted && count != _saleOrderCount) {
+      setState(() => _saleOrderCount = count);
+    }
+  }
+
+  void _handleSaleOrders() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            TaskSaleOrdersScreen(taskId: _task.id, taskName: _task.name),
+      ),
+    );
   }
 
   @override
@@ -166,6 +196,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         _isLoading = false;
       });
       _resyncPageToTabIndex();
+      _loadSaleOrderCount();
     }
   }
 
@@ -202,16 +233,34 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       _task = fresh;
       _isUpdated = true;
     });
+    _loadSaleOrderCount();
   }
 
   Color _stageColor(String stage) => TaskStatusColors.forStage(stage);
+
+  /// On Odoo 20, completing a visit also makes Odoo add a timesheet for the
+  /// planned time (when timesheets are on). Say so, so it isn't a surprise
+  /// next to the time already recorded with the timer.
+  String _completionMessage() {
+    const base = 'Are you sure you want to mark this task as done?';
+    if (FsmGateway.isPlanningCached &&
+        _task.displayTimesheetTimer &&
+        _task.allocatedHours > 0) {
+      final h = _task.allocatedHours;
+      final text = h == h.roundToDouble() ? h.toInt().toString() : h.toStringAsFixed(1);
+      return '$base\n\nOdoo will also add a timesheet for the planned time '
+          '($text h) when the visit is completed, in addition to the time '
+          'you recorded.';
+    }
+    return base;
+  }
 
   Future<void> _handleMarkAsDone() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => CommonDialog(
         title: 'Mark as Done',
-        message: 'Are you sure you want to mark this task as done?',
+        message: _completionMessage(),
         icon: HugeIcons.strokeRoundedCheckmarkCircle02,
         topIconCentered: true,
         secondaryLabel: 'Cancel',
@@ -239,6 +288,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       await _refresh();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, 'Task marked as done');
+      final note = TaskProductService.lastTravelFeeNote;
+      if (note != null) {
+        TaskProductService.lastTravelFeeNote = null;
+        CustomSnackbar.showInfo(context, note);
+      }
     } else {
       setState(() => _isLoading = false);
       _resyncPageToTabIndex();
@@ -486,33 +540,6 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
-  Future<void> _handleSendReport() async {
-    setState(() => _overlayLoadingMessage = 'Generating report...');
-    try {
-      final file = await _service.downloadTaskReport(_task.id);
-      if (!mounted) return;
-      if (file == null) throw Exception('Could not download report file.');
-      setState(() => _overlayLoadingMessage = null);
-
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/pdf')],
-          subject: 'Field Service Report: ${_task.name}',
-          text:
-              'Please find attached the field service report for task "${_task.name}".',
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        setState(() => _overlayLoadingMessage = null);
-        CustomSnackbar.showError(
-          context,
-          'Failed to send report: ${e.toString()}',
-        );
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -612,8 +639,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 isDark: isDark,
                 onMarkAsDone: _handleMarkAsDone,
                 onSignReport: _handleSignReport,
-                onSendReport: _handleSendReport,
                 onViewReport: _handleViewReport,
+                onSaleOrders: _handleSaleOrders,
+                saleOrderCount: _saleOrderCount,
                 onLocation: _handleLocation,
                 onArchive: _handleArchive,
                 onUnarchive: _handleUnarchive,
@@ -645,7 +673,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               : (_isLoading
                     ? TaskHoursBottomSheetShimmer(isDark: isDark)
                     : TaskHoursBottomSheet(task: _task, isDark: isDark)),
-          body: _isLoading
+          body: SafeArea(top: false, child: _isLoading
               ? TaskDetailShimmer(isDark: isDark)
               : (MediaQuery.of(context).orientation == Orientation.landscape
                     ? _buildLandscapeBody(
@@ -661,7 +689,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                         cardBg,
                         shadow,
                         tabs,
-                      )),
+                      ))),
         ),
         if (_overlayLoadingMessage != null)
           LoadingWidget(message: _overlayLoadingMessage, overlay: true),
@@ -706,6 +734,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                     onTimerSaved: _refresh,
                     onVisitStarted: _refresh,
                     onCompleteVisit: _handleMarkAsDone,
+                    autoAction: _pendingTimerAction,
+                    onAutoActionHandled: () => _pendingTimerAction = null,
                   ),
                   const SizedBox(height: 16),
                   _buildPillTabsRow(isDark, tabs),
@@ -770,6 +800,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                       onTimerSaved: _refresh,
                     onVisitStarted: _refresh,
                     onCompleteVisit: _handleMarkAsDone,
+                    autoAction: _pendingTimerAction,
+                    onAutoActionHandled: () => _pendingTimerAction = null,
                     ),
                     const SizedBox(height: 16),
                     TaskHoursBottomSheet(
@@ -859,8 +891,8 @@ class _TaskTab {
 
 enum _TaskAction {
   signReport,
-  sendReport,
   viewReport,
+  saleOrder,
   markAsDone,
   location,
   archive,
@@ -873,8 +905,9 @@ class _TaskActionMenu extends StatelessWidget {
   final bool isDark;
   final VoidCallback onMarkAsDone;
   final VoidCallback onSignReport;
-  final VoidCallback onSendReport;
   final VoidCallback onViewReport;
+  final VoidCallback onSaleOrders;
+  final int saleOrderCount;
   final VoidCallback onLocation;
   final VoidCallback onArchive;
   final VoidCallback onUnarchive;
@@ -885,8 +918,9 @@ class _TaskActionMenu extends StatelessWidget {
     required this.isDark,
     required this.onMarkAsDone,
     required this.onSignReport,
-    required this.onSendReport,
     required this.onViewReport,
+    required this.onSaleOrders,
+    required this.saleOrderCount,
     required this.onLocation,
     required this.onArchive,
     required this.onUnarchive,
@@ -921,10 +955,10 @@ class _TaskActionMenu extends StatelessWidget {
         switch (action) {
           case _TaskAction.signReport:
             onSignReport();
+          case _TaskAction.saleOrder:
+            onSaleOrders();
           case _TaskAction.viewReport:
             onViewReport();
-          case _TaskAction.sendReport:
-            onSendReport();
           case _TaskAction.markAsDone:
             onMarkAsDone();
           case _TaskAction.location:
@@ -981,6 +1015,28 @@ class _TaskActionMenu extends StatelessWidget {
               ],
             ),
           ),
+        if (saleOrderCount > 0)
+          PopupMenuItem(
+            value: _TaskAction.saleOrder,
+            child: Row(
+              children: [
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedInvoice01,
+                  color: isDark ? Colors.white70 : Colors.black87,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  saleOrderCount > 1
+                      ? 'Sale Orders ($saleOrderCount)'
+                      : 'Sale Order',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (showSendReport)
           PopupMenuItem(
             value: _TaskAction.viewReport,
@@ -994,26 +1050,6 @@ class _TaskActionMenu extends StatelessWidget {
                 const SizedBox(width: 10),
                 Text(
                   'View Report',
-                  style: TextStyle(
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (showSendReport)
-          PopupMenuItem(
-            value: _TaskAction.sendReport,
-            child: Row(
-              children: [
-                HugeIcon(
-                  icon: HugeIcons.strokeRoundedMail02,
-                  color: isDark ? Colors.white70 : Colors.black87,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  'Send Report',
                   style: TextStyle(
                     color: isDark ? Colors.white : Colors.black87,
                   ),

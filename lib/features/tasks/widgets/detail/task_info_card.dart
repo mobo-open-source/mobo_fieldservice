@@ -15,6 +15,9 @@ import 'package:mobo_feild_service/shared/widgets/timer_container.dart';
 import 'package:mobo_feild_service/shared/widgets/dialogs/confirm_discard_dialog.dart';
 
 import 'package:mobo_feild_service/core/services/fsm_gateway.dart';
+import 'package:mobo_feild_service/shared/helper/contact_launcher.dart';
+import 'package:mobo_feild_service/shared/helper/timer_switch.dart';
+import 'package:mobo_feild_service/core/const/timer_rules.dart';
 import '../../model/task_model.dart';
 import '../../services/task_service.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
@@ -33,6 +36,11 @@ class TaskInfoCard extends StatefulWidget {
   /// Odoo 20 without timesheets: the card's own Complete Visit button.
   final VoidCallback? onCompleteVisit;
 
+  /// Set when opened from the running-timer notification: 'stop' or
+  /// 'finish'. Runs once, then [onAutoActionHandled] clears it.
+  final String? autoAction;
+  final VoidCallback? onAutoActionHandled;
+
   const TaskInfoCard({
     super.key,
     required this.task,
@@ -41,6 +49,8 @@ class TaskInfoCard extends StatefulWidget {
     this.onTimerSaved,
     this.onVisitStarted,
     this.onCompleteVisit,
+    this.autoAction,
+    this.onAutoActionHandled,
   });
 
   @override
@@ -51,12 +61,44 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   bool _isStarting = false;
   final _service = TimesheetService();
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoAction != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runAutoAction());
+    }
+  }
+
+  /// The user tapped Stop work / Finish task on the timer notification.
+  Future<void> _runAutoAction() async {
+    final action = widget.autoAction;
+    widget.onAutoActionHandled?.call();
+    if (action == null || !mounted) return;
+    final tp = context.read<TimesheetProvider>();
+    if (!(tp.isTimerRunning && tp.activeTaskId == widget.task.id)) {
+      CustomSnackbar.showInfo(context, 'No timer is running on this task.');
+      return;
+    }
+    if (FsmGateway.isPlanningCached) {
+      await _stopWork(tp, finish: action == 'finish');
+    } else {
+      await _onStop(tp);
+    }
+  }
+
   Future<void> _onStart(TimesheetProvider timerProv) async {
     setState(() => _isStarting = true);
 
-    if (timerProv.isTimerRunning) {
-      await timerProv.autoStopAndSaveRunningTimer();
+    // Another task's timer is running: ask whether to save or discard it.
+    if (!await TimerSwitch.resolve(
+      context,
+      timerProv,
+      newTaskId: widget.task.id,
+    )) {
+      if (mounted) setState(() => _isStarting = false);
+      return;
     }
+    if (!mounted) return;
 
     final timesheetId = await _service.startTimer(widget.task.id);
     if (!mounted) return;
@@ -187,6 +229,10 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   Future<bool> _photoStep(String title) async {
     final bytes = await _capturePhoto();
     if (bytes == null || !mounted) return false;
+    return _uploadPhoto(bytes, title);
+  }
+
+  Future<bool> _uploadPhoto(Uint8List bytes, String title) async {
     setState(() => _busyLabel = 'Uploading photo...');
     final err = await PlanningFsmService.uploadSlotPhoto(
       slotId: widget.task.id,
@@ -206,7 +252,26 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     if (_busyLabel != null) return;
     setState(() => _busyLabel = 'Opening camera...');
     try {
-      if (!await _photoStep(
+      // Photo first. If another task's timer is running, ask what to do with
+      // it only after the photo is taken, and upload nothing until the user
+      // has confirmed (so cancelling leaves no stray photo on this visit).
+      final bytes = await _capturePhoto();
+      if (bytes == null || !mounted) return;
+
+      if (widget.task.displayTimesheetTimer) {
+        setState(() => _busyLabel = 'Checking running timer...');
+        if (!await TimerSwitch.resolve(
+          context,
+          tp,
+          newTaskId: widget.task.id,
+        )) {
+          return;
+        }
+        if (!mounted) return;
+      }
+
+      if (!await _uploadPhoto(
+        bytes,
         signIn ? 'Start visit photo' : 'Start work photo',
       )) {
         return;
@@ -223,7 +288,6 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
 
       if (widget.task.displayTimesheetTimer) {
         setState(() => _busyLabel = 'Starting timer...');
-        if (tp.isTimerRunning) await tp.autoStopAndSaveRunningTimer();
         final timesheetId = await _service.startTimer(widget.task.id);
         if (!mounted) return;
         if (timesheetId == null) {
@@ -258,12 +322,8 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     if (timesheetId == null) return true;
     final taskId = widget.task.id;
 
-    // Odoo rejects entries under a minute, so anything shorter is saved as
-    // the 1-minute minimum instead of being dropped.
-    final recorded = tp.activeElapsed;
-    final elapsed = recorded.inSeconds < 60
-        ? const Duration(minutes: 1)
-        : recorded;
+    // Under a minute is saved as one minute.
+    final elapsed = minimumTimesheet(tp.activeElapsed);
 
     setState(() => _busyLabel = 'Saving timesheet...');
     final ok = await tp.stopTimer(
@@ -272,6 +332,9 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       elapsed: elapsed,
       description: 'Field Service: ${_today()}',
     );
+    // Hours are saved on the server by now: always drop the app timer, even
+    // if this card was closed meanwhile, or the same time could be saved twice.
+    if (ok) tp.clearGlobalTimer();
     if (!mounted) return ok;
     if (!ok) {
       CustomSnackbar.showError(
@@ -280,7 +343,6 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       );
       return false;
     }
-    tp.clearGlobalTimer();
     context.read<TimesheetListProvider>().refresh();
     widget.onTimerSaved?.call();
     CustomSnackbar.showSuccess(context, 'Timesheet added to the visit');
@@ -289,6 +351,9 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
 
   Future<void> _stopWork(TimesheetProvider tp, {required bool finish}) async {
     if (_busyLabel != null) return;
+    // Saving the timer refreshes the page, which can rebuild this card; keep
+    // the parent's callback so "Finish Task" still completes the visit.
+    final complete = widget.onCompleteVisit;
     setState(() => _busyLabel = 'Opening camera...');
     try {
       if (!await _photoStep(finish ? 'Finish task photo' : 'Stop work photo')) {
@@ -296,9 +361,8 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       }
       final running = tp.isTimerRunning && tp.activeTaskId == widget.task.id;
       if (running && !await _saveRunningTimer(tp)) return;
-      if (!mounted) return;
-      setState(() => _busyLabel = null);
-      if (finish) widget.onCompleteVisit?.call();
+      if (mounted) setState(() => _busyLabel = null);
+      if (finish) complete?.call();
     } finally {
       if (mounted) setState(() => _busyLabel = null);
     }
@@ -411,6 +475,56 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
 
+  Widget _infoNote(bool isDark, String title, String message) {
+    final fg = isDark ? Colors.white : Colors.black87;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.statusBlue.withValues(alpha: isDark ? 0.12 : 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.statusBlue.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const HugeIcon(
+            icon: HugeIcons.strokeRoundedInformationCircle,
+            color: AppColors.statusBlue,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Null when the visit is already completed (nothing left to do).
   Widget? _buildPlanningSection(bool isDark, TimesheetProvider tp) {
     final stage = widget.task.stageId;
@@ -436,6 +550,24 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
 
     final running = tp.isTimerRunning && tp.activeTaskId == widget.task.id;
     final canTime = widget.task.displayTimesheetTimer;
+
+    // Same rule as Odoo's own Start button: only a published (scheduled)
+    // visit that has a customer can be started.
+    if (stage == 1) {
+      return _infoNote(
+        isDark,
+        'Draft visit',
+        'This visit is not published yet. It can be started once it is '
+            'scheduled in Odoo.',
+      );
+    }
+    if (stage != 3 && widget.task.partnerId == null) {
+      return _infoNote(
+        isDark,
+        'No customer',
+        'Add a customer to this visit (Edit) before starting it.',
+      );
+    }
 
     if (stage != 3) {
       return _visitButton(
@@ -639,6 +771,33 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   /// bottom action area — not the whole card's title/address/schedule text
   /// above it, none of which ever changes from a tick. That used to mean a
   /// full-card rebuild every second while any timer ran.
+  /// Round outlined icon button used for the customer's Call / Navigate.
+  Widget _contactButton({
+    required List<List<dynamic>> icon,
+    required String tooltip,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Center(
+              child: HugeIcon(icon: icon, color: primaryColor, size: 20),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildActionSection(bool isDark, TaskModel task) {
     return Consumer<TimesheetProvider>(
       builder: (context, timerProv, _) {
@@ -740,24 +899,59 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-          if (task.partnerName.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              task.partnerName,
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white60 : Colors.black87,
-              ),
-            ),
-          ],
-          if (task.partnerAddress.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              task.partnerAddress,
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white54 : Colors.grey.shade600,
-              ),
+          if (task.partnerName.isNotEmpty ||
+              task.partnerAddress.isNotEmpty ||
+              ContactLauncher.cleanPhone(task.partnerPhone).isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (task.partnerName.isNotEmpty)
+                        Text(
+                          task.partnerName,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.white60 : Colors.black87,
+                          ),
+                        ),
+                      if (task.partnerAddress.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          task.partnerAddress,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.white54 : Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (ContactLauncher.cleanPhone(task.partnerPhone).isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  _contactButton(
+                    icon: HugeIcons.strokeRoundedCall02,
+                    tooltip: 'Call customer',
+                    isDark: isDark,
+                    onTap: () =>
+                        ContactLauncher.dial(context, task.partnerPhone),
+                  ),
+                ],
+                if (task.partnerAddress.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  _contactButton(
+                    icon: HugeIcons.strokeRoundedNavigation03,
+                    tooltip: 'Navigate with Google Maps',
+                    isDark: isDark,
+                    onTap: () =>
+                        ContactLauncher.navigate(context, task.partnerAddress),
+                  ),
+                ],
+              ],
             ),
           ],
           if (task.scheduledStart.isNotEmpty ||

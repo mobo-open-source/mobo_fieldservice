@@ -159,7 +159,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
               ),
             ),
 
-            LayoutBuilder(
+            SafeArea(child: LayoutBuilder(
               builder: (context, constraints) {
                 return SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
@@ -205,7 +205,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                   ),
                 );
               },
-            ),
+            )),
 
             Positioned(
               top: 24,

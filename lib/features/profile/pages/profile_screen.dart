@@ -97,7 +97,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         automaticallyImplyLeading: false,
       ),
       backgroundColor: isDark ? Colors.grey[900] : Colors.grey[50],
-      body: Consumer<ProfileProvider>(
+      body: SafeArea(top: false, child: Consumer<ProfileProvider>(
         builder: (context, provider, child) {
           if (provider.isLoading) {
             return _buildLoadingShimmer(isDark);
@@ -160,7 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           );
         },
-      ),
+      )),
     );
   }
 

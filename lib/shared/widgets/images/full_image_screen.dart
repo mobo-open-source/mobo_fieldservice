@@ -1,3 +1,4 @@
+import '../animations/animations.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -112,6 +113,7 @@ class _FullImageScreenState extends State<FullImageScreen> {
                   constrained: true,
                   child: Image.memory(
                     widget.imageBytes,
+          frameBuilder: fadeInFrame,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) => Center(
                       child: Icon(

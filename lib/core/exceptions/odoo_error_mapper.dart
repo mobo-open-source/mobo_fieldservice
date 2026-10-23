@@ -1,3 +1,4 @@
+import '../const/required_modules.dart';
 import 'package:flutter/foundation.dart';
 import '../services/connectivity_service.dart';
 
@@ -24,10 +25,17 @@ class OdooErrorMapper {
     if (match != null) {
       final model = match.group(1) ?? '';
       final hint = _moduleHintForModel(model);
+      final modules = RequiredModules.forModel(model);
       final message = StringBuffer(
         'Missing Module: The "$model" data model is not available.\n\n',
       );
-      if (hint != null) {
+      if (modules != null) {
+        // Name the module and its technical name, so it can be found in Apps.
+        message.write(
+          'Required module${modules.length > 1 ? 's' : ''} (technical name): '
+          '${modules.map((m) => '${m.title} — ${m.technical}').join(', ')}',
+        );
+      } else if (hint != null) {
         message.write(hint);
       } else {
         message.write(
@@ -35,7 +43,7 @@ class OdooErrorMapper {
         );
       }
       message.write(
-        '\n\nPlease contact your administrator to install the required app.',
+        '\n\nPlease ask your administrator to install it.',
       );
       return message.toString();
     }
@@ -84,18 +92,18 @@ class OdooErrorMapper {
       // Inventory/Stock related
       case 'stock.picking':
       case 'stock.picking.type':
-        return '📦 Required App: Inventory\n'
+        return '📦 Required App: Inventory (stock)\n'
             'This feature needs the "Inventory" app to manage stock transfers and operations.';
 
       case 'stock.move':
       case 'stock.move.line':
-        return '📦 Required App: Inventory\n'
+        return '📦 Required App: Inventory (stock)\n'
             'This feature needs the "Inventory" app to track stock movements.';
 
       case 'stock.quant':
       case 'stock.location':
       case 'stock.warehouse':
-        return '📦 Required App: Inventory\n'
+        return '📦 Required App: Inventory (stock)\n'
             'This feature needs the "Inventory" app to manage warehouses and stock quantities.';
 
       // Product related
@@ -124,7 +132,7 @@ class OdooErrorMapper {
       // Sales
       case 'sale.order':
       case 'sale.order.line':
-        return '💰 Required App: Sales\n'
+        return '💰 Required App: Sales (sale_management)\n'
             'This feature needs the "Sales" app to manage customer orders.';
 
       // Accounting
@@ -136,8 +144,8 @@ class OdooErrorMapper {
       // HR/Attendance
       case 'hr.employee':
       case 'hr.attendance':
-        return '👥 Required App: HR/Attendance\n'
-            'This feature needs the "Employees" or "Attendance" app.';
+        return '👥 Required App: Employees (hr) / Attendances (hr_attendance)\n'
+            'This feature needs the "Employees" or "Attendances" app.';
 
       // Partners/Contacts
       case 'res.partner':

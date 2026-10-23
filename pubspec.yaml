@@ -77,6 +77,7 @@ dependencies:
   flutter_email_sender: ^6.0.3
   dropdown_search: ^5.0.6
   pdfx: ^2.11.0
+  flutter_local_notifications: ^18.0.1
 
 
 

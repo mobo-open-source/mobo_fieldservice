@@ -1,3 +1,4 @@
+import '../animations/animations.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
@@ -60,6 +61,8 @@ class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
   Widget _avatar(Map<String, dynamic> customer, {double radius = 11}) {
     final name = customer['name']?.toString() ?? '';
     return CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
       imageUrl: _customerImageUrl((customer['id'] as num).toInt()),
       httpHeaders: _imageHeaders,
       imageBuilder: (ctx, img) => CircleAvatar(radius: radius, backgroundImage: img),
@@ -130,6 +133,8 @@ class _CustomerTile extends StatelessWidget {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
         imageUrl: imageUrl,
         httpHeaders: imageHeaders,
         width: 28,

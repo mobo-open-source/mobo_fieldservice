@@ -815,14 +815,18 @@ class OdooSessionManager {
   /// (the same "Module Missing:" / "Access Denied:" shapes [checkUserAccess]
   /// uses, so callers can share one dialog-selection helper).
   static const String _fsmMissingMessage =
-      'Module Missing: The Field Service module is not installed on '
-      'the server. Please contact your administrator to install the '
-      'required module.';
+      'Module Missing: The "Field Service" app is not installed on the '
+      'server.\n\n'
+      'Required module (technical name):\n'
+      '• industry_fsm — Odoo 17 to 19\n'
+      '• planning_field_service — Odoo 20\n\n'
+      'Please ask your administrator to install it.';
 
   static const String _attendanceMissingMessage =
-      'Module Missing: The Attendance module is not installed on '
-      'the server. Please contact your administrator to install the '
-      'required module.';
+      'Module Missing: The "Attendances" app is not installed on the '
+      'server.\n\n'
+      'Required module (technical name): hr_attendance\n\n'
+      'Please ask your administrator to install it.';
 
   static Future<String?> checkCurrentSessionAccess() async {
     try {

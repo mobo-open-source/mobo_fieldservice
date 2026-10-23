@@ -4,19 +4,15 @@ import 'package:provider/provider.dart';
 import '../../../core/const/app_colors.dart';
 import '../../../features/dashboard/provider/timesheet_provider.dart';
 
-/// A small "live timer" ribbon that hugs a card's top-right corner, shown
-/// only on the one task card whose timer is currently running — the
-/// curved-corner badge style common in food-delivery/e-commerce app cards.
+/// A small "live timer" corner tab that hugs a card's bottom-right corner,
+/// shown only on the one task card whose timer is currently running.
 ///
-/// Wrap the card in a `Stack` and add this as a `Positioned.fill` (or
-/// `Positioned(top: 0, right: 0, ...)`) sibling; it renders nothing when
-/// this task isn't the active timer.
+/// Wrap the card in a `Stack` and add this as `Positioned(bottom: 0,
+/// right: 0, ...)`; it renders nothing when this task isn't the active timer.
 ///
 /// Performance: [TimesheetProvider] ticks `notifyListeners()` once a
-/// second while a timer runs. Using `context.watch` here would rebuild
-/// every card in a list every second; [Selector] instead rebuilds only
-/// the one card whose derived `(isActive, elapsed, isPaused)` tuple
-/// actually changed; its implementation is private to the file.
+/// second while a timer runs. [Selector] rebuilds only this badge, not
+/// every card in the list.
 class CornerTimerBadge extends StatelessWidget {
   final int taskId;
   final double cardRadius;
@@ -27,18 +23,13 @@ class CornerTimerBadge extends StatelessWidget {
     this.cardRadius = 16,
   });
 
-  /// `MM:SS` under an hour (the common case, second-accurate); `Xh Ym`
-  /// from an hour onward — the same compact format the Allocated/Effective
-  /// Hours band elsewhere already uses for long durations. `HH:MM:SS`
-  /// was stretching the ribbon noticeably wider than the rest of the card
-  /// needed once a timer ran past an hour.
+  /// `MM:SS` under an hour; `Xh Ym` from an hour onward.
   static String _fmt(Duration d) {
     String tw(int n) => n.toString().padLeft(2, '0');
     final h = d.inHours;
     final m = d.inMinutes.remainder(60);
     if (h > 0) return '${h}h ${m}m';
-    final s = d.inSeconds.remainder(60);
-    return '${tw(m)}:${tw(s)}';
+    return '${tw(m)}:${tw(d.inSeconds.remainder(60))}';
   }
 
   @override
@@ -55,7 +46,7 @@ class CornerTimerBadge extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           transitionBuilder: (child, anim) => ScaleTransition(
             scale: anim,
-            alignment: Alignment.topRight,
+            alignment: Alignment.bottomRight,
             child: FadeTransition(opacity: anim, child: child),
           ),
           child: !isActive
@@ -108,8 +99,8 @@ class _CornerRibbonState extends State<_CornerRibbon>
       color: Colors.transparent,
       child: ClipRRect(
         borderRadius: BorderRadius.only(
-          topRight: Radius.circular(widget.cardRadius),
-          bottomLeft: const Radius.circular(14),
+          bottomRight: Radius.circular(widget.cardRadius),
+          topLeft: const Radius.circular(14),
         ),
         child: Container(
           color: color,

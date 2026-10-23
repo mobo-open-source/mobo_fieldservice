@@ -1,3 +1,4 @@
+import '../animations/animations.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
@@ -35,6 +36,8 @@ class ProductTypeaheadField extends StatelessWidget {
 
   Widget _avatar(ProductSuggestion product, {double radius = 12}) {
     return CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
       imageUrl: imageUrlBuilder(product.id),
       httpHeaders: imageHeaders,
       imageBuilder: (ctx, img) => CircleAvatar(radius: radius, backgroundImage: img),
@@ -99,6 +102,8 @@ class _ProductTile extends StatelessWidget {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
         imageUrl: imageUrl,
         httpHeaders: imageHeaders,
         width: 28,

@@ -34,26 +34,19 @@ class TaskCard extends StatelessWidget {
         }
       },
       // Scoped to just this boolean (not the ticking elapsed duration the
-      // badge itself needs) so this only rebuilds the one card when its
-      // timer actually starts/stops — never once a second, and never any
-      // other card in the list.
+      // badge itself needs) so only this card rebuilds when its timer
+      // starts/stops -- never once a second, and never any other card.
       child: Selector<TimesheetProvider, bool>(
         selector: (_, p) => p.isTimerRunning && p.activeTaskId == task.id,
         builder: (context, isRunning, _) {
           return Stack(
             children: [
-              // The corner ribbon sits flush in the top-right corner, which
-              // is also where the title row's priority stars and stage
-              // chip normally land — pushing the card's own content down
-              // while the ribbon shows keeps the two from overlapping
-              // instead of the chip disappearing behind the ribbon.
-              _buildCard(
-                isDark,
-                stageColor,
-                extraTopPadding: isRunning ? 30 : 0,
-              ),
+              _buildCard(isDark, stageColor, timerRunning: isRunning),
+              // Corner tab flush in the bottom-right corner. It floats over
+              // the card's own padding, so nothing is pushed down; the
+              // schedule line just leaves room for it (see _buildCard).
               Positioned(
-                top: 0,
+                bottom: 0,
                 right: 0,
                 child: CornerTimerBadge(taskId: task.id, cardRadius: 16),
               ),
@@ -64,11 +57,7 @@ class TaskCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCard(
-    bool isDark,
-    Color stageColor, {
-    double extraTopPadding = 0,
-  }) {
+  Widget _buildCard(bool isDark, Color stageColor, {bool timerRunning = false}) {
     return Container(
       decoration: BoxDecoration(
         color: isDark ? AppColors.cardDark : Colors.white,
@@ -87,10 +76,8 @@ class TaskCard extends StatelessWidget {
             ),
         ],
       ),
-      child: AnimatedPadding(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.fromLTRB(16, 16 + extraTopPadding, 12, 16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -154,17 +141,23 @@ class TaskCard extends StatelessWidget {
                 ),
               ),
             if (task.partnerName.isNotEmpty) const SizedBox(height: 4),
+            // Leaves room on the right for the corner timer tab while it shows.
             if (task.scheduledStart.isNotEmpty || task.scheduledEnd.isNotEmpty)
-              Text(
-                [
-                  if (task.scheduledStart.isNotEmpty) task.scheduledStart,
-                  if (task.scheduledEnd.isNotEmpty) task.scheduledEnd,
-                ].join('  →  '),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: isDark ? Colors.white60 : Colors.black54,
+              Padding(
+                padding: EdgeInsets.only(right: timerRunning ? 70 : 0),
+                child: Text(
+                  [
+                    if (task.scheduledStart.isNotEmpty) task.scheduledStart,
+                    if (task.scheduledEnd.isNotEmpty) task.scheduledEnd,
+                  ].join('  →  '),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
                 ),
-              ),
+              )
+            else if (timerRunning)
+              const SizedBox(height: 22),
             if (task.scheduledStart.isNotEmpty || task.scheduledEnd.isNotEmpty)
               const SizedBox(height: 4),
           ],

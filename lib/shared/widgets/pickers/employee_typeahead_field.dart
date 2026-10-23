@@ -1,3 +1,4 @@
+import '../animations/animations.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
@@ -40,6 +41,8 @@ class EmployeeTypeaheadField extends StatelessWidget {
   Widget _avatar(Map<String, dynamic> employee, {double radius = 12}) {
     final name = employee['name']?.toString() ?? '';
     return CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
       imageUrl: imageUrlBuilder((employee['id'] as num).toInt()),
       httpHeaders: imageHeaders,
       imageBuilder: (ctx, img) => CircleAvatar(radius: radius, backgroundImage: img),
@@ -103,6 +106,8 @@ class _EmployeeTile extends StatelessWidget {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
         imageUrl: imageUrl,
         httpHeaders: imageHeaders,
         width: 32,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobo_feild_service/shared/helper/timer_switch.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:provider/provider.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -37,9 +38,12 @@ class _TimerWidgetState extends State<TimerWidget> {
 
     setState(() => _isStarting = true);
 
-    if (timerProv.isTimerRunning) {
-      await timerProv.autoStopAndSaveRunningTimer();
+    // Another timer is running: ask whether to save or discard it first.
+    if (!await TimerSwitch.resolve(context, timerProv, newTaskId: task.id)) {
+      if (mounted) setState(() => _isStarting = false);
+      return;
     }
+    if (!mounted) return;
 
     final timesheetId = await _service.startTimer(task.id);
     if (!mounted) return;

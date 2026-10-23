@@ -1,3 +1,4 @@
+import '../../../shared/widgets/animations/animations.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
@@ -699,6 +700,8 @@ class _DashboardTaskCardState extends State<_DashboardTaskCard> {
                     final dx = col - 1;
                     final dy = row - 1;
                     return CachedNetworkImage(
+      fadeInDuration: Motion.standard,
+      fadeOutDuration: Motion.quick,
                       imageUrl: info.tileUrl(dx, dy),
                       width: 256,
                       height: 256,

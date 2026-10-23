@@ -36,10 +36,35 @@ class FsmGateway {
   /// Forget the detection — call on logout / account switch, like the other
   /// per-server caches in [OdooSessionManager].
   static void reset() {
+    _isPlanningManagerCache = null;
     _planning = null;
     _slotFieldNames = null;
     _hasAnalyticLineSlotLink = null;
     _hasSaleLinePlanningSlotLink = null;
+  }
+
+  static bool? _isPlanningManagerCache;
+
+  /// Whether the signed-in user is a Planning manager. Odoo shows billing
+  /// switches such as Under Warranty only to them. A definite answer is
+  /// cached; if the check itself fails the answer is "no" (not cached), so a
+  /// billing-affecting option is never exposed by mistake.
+  static Future<bool> isPlanningManager() async {
+    final known = _isPlanningManagerCache;
+    if (known != null) return known;
+    try {
+      final session = await OdooSessionManager.getCurrentSession();
+      if (session == null) return false;
+      // has_group takes (uid, xmlid) from Odoo 18, just (xmlid) before.
+      final result = await OdooSessionManager.callKwWithCompany({
+        'model': 'res.users',
+        'method': 'has_group',
+        'args': [session.userId, 'planning.group_planning_manager'],
+        'kwargs': {},
+      });
+      if (result is bool) return _isPlanningManagerCache = result;
+    } catch (_) {}
+    return false;
   }
 
   /// Whether `account.analytic.line.planning_slot_id` exists on this

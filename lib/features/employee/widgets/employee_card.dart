@@ -1,3 +1,4 @@
+import '../../../shared/widgets/animations/animations.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -159,6 +160,7 @@ class AssigneeAvatar extends StatelessWidget {
       return ClipOval(
         child: Image.memory(
           Uint8List.fromList(assignee.avatar),
+          frameBuilder: fadeInFrame,
           width: size,
           height: size,
           fit: BoxFit.cover,

@@ -1,3 +1,4 @@
+import '../const/required_modules.dart';
 import 'package:flutter/foundation.dart';
 
 import 'fsm_gateway.dart';
@@ -17,9 +18,13 @@ import 'planning_fsm_service.dart';
 class TimesheetAvailabilityService {
   const TimesheetAvailabilityService._();
 
-  static const String unavailableMessage =
-      'The Timesheet module is not installed on this server. Please contact '
-      'your administrator.';
+  /// Names the module(s) the connected Odoo version needs for timesheets:
+  /// `hr_timesheet`, plus (Odoo 20) the Field Service - Sale - Timesheet
+  /// add-on that creates the Field Service project.
+  static String get unavailableMessage => RequiredModules.notInstalled(
+    RequiredModules.forTimesheets(FsmGateway.isPlanningCached),
+    feature: 'Timesheets',
+  );
 
   /// Only ever holds `true` -- see [isAvailable] for why a negative result
   /// is deliberately never cached.

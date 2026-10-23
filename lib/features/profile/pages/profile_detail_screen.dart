@@ -1510,7 +1510,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           backgroundColor: isDark ? Colors.grey[900]! : Colors.white,
         ),
         backgroundColor: isDark ? Colors.grey[900]! : Colors.white,
-        body: Consumer<ProfileProvider>(
+        body: SafeArea(top: false, child: Consumer<ProfileProvider>(
           builder: (context, provider, child) {
             /// Prefer cached data; avoid shimmer when offline
             if (provider.userData == null) {
@@ -1744,7 +1744,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
               ),
             );
           },
-        ),
+        )),
       ),
     );
   }

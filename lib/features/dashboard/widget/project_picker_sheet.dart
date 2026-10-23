@@ -13,6 +13,7 @@ class ProjectPickerSheet extends StatefulWidget {
   static Future<ProjectItem?> show(BuildContext context) {
     return showModalBottomSheet<ProjectItem>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => ChangeNotifierProvider.value(
@@ -57,7 +58,7 @@ class _ProjectPickerSheetState extends State<ProjectPickerSheet> {
         color: isDark ? AppColors.cardDark : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: Column(
+      child: SafeArea(top: false, child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           /// Handle
@@ -129,7 +130,7 @@ class _ProjectPickerSheetState extends State<ProjectPickerSheet> {
           /// List
           Flexible(child: _TaskList(isDark: isDark)),
         ],
-      ),
+      )),
     );
   }
 }

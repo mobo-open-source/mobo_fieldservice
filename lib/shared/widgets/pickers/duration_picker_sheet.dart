@@ -59,6 +59,7 @@ class _DurationPickerSheetWidget extends StatefulWidget {
   }) {
     return showModalBottomSheet<(int, int)>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DurationPickerSheetWidget(
@@ -416,7 +417,7 @@ class _DurationPickerSheetWidgetState
             width: 1,
           ),
         ),
-        child: Column(
+        child: SafeArea(top: false, child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -585,7 +586,7 @@ class _DurationPickerSheetWidgetState
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }

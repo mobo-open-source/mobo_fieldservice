@@ -1,3 +1,4 @@
+import '../../../core/const/timer_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -66,7 +67,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
   // any sub-minute value) it would otherwise be impossible to save — there
   // was previously no way to adjust it before the minimum-1-minute rule was
   // enforced, so tapping Save would just fail with no way to fix it.
-  late Duration _elapsed = widget.elapsed;
+  late Duration _elapsed = minimumTimesheet(widget.elapsed);
 
   // Set when a save attempt fails, shown inline instead of relying solely on
   // a SnackBar — a SnackBar is anchored to the page's Scaffold underneath
