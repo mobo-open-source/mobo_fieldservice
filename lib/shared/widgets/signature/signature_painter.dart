@@ -7,11 +7,14 @@ import 'package:flutter/material.dart';
 /// signature field (`WorksheetScreen`) and the standalone
 /// `SignatureCaptureSheet`.
 class SignaturePainter extends CustomPainter {
+  /// Strokes to draw; each inner list holds the points of one continuous drag.
   final List<List<Offset>> strokes;
+  /// Ink colour of the strokes.
   final Color color;
 
   const SignaturePainter({required this.strokes, required this.color});
 
+  /// Draws every stroke as a smoothed path of quadratic curves through the midpoints of consecutive points.
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -39,6 +42,7 @@ class SignaturePainter extends CustomPainter {
     }
   }
 
+  /// Always repaints, since the stroke list is mutated in place while drawing.
   @override
   bool shouldRepaint(SignaturePainter old) => true;
 }
@@ -46,6 +50,7 @@ class SignaturePainter extends CustomPainter {
 /// Wins the gesture arena immediately so the parent scroll never steals the
 /// drag.
 class EagerPanGestureRecognizer extends PanGestureRecognizer {
+  /// Accepts the gesture as soon as a pointer goes down, before the arena can reject it.
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);

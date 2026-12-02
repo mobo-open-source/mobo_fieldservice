@@ -3,7 +3,6 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  audioplayers_windows
   connectivity_plus
   file_selector_windows
   flutter_inappwebview_windows
@@ -12,7 +11,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   local_auth_windows
   pdfx
   permission_handler_windows
-  share_plus
   speech_to_text_windows
   url_launcher_windows
 )

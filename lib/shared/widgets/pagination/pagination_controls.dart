@@ -35,6 +35,9 @@ class PaginationControls extends StatelessWidget {
     ThemeData? theme,
   });
 
+  /// Builds the record-count pill followed, when [showArrows] is true, by the
+  /// previous/next arrows. An arrow whose direction is unavailable is greyed
+  /// out and ignores taps.
   @override
   Widget build(BuildContext context) {
     return Row(

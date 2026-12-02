@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 
 import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/odoo_session_manager.dart';
@@ -7,6 +6,7 @@ import '../model/sale_order_model.dart';
 /// Reads the sale orders linked to a task (Odoo 17-19, `project.task`) or a
 /// visit (Odoo 20, `planning.slot`), and one order's lines.
 class SaleOrderService {
+  /// Fields read from `sale.order` for an order summary.
   static const _orderFields = [
     'name',
     'state',
@@ -23,6 +23,7 @@ class SaleOrderService {
     'order_line',
   ];
 
+  /// Fields read from `sale.order.line` for an order line.
   static const _lineFields = [
     'name',
     'product_id',
@@ -35,8 +36,10 @@ class SaleOrderService {
     'price_subtotal',
   ];
 
+  /// Cache of currency id to symbol, shared across instances to avoid repeated reads.
   static final Map<int, String> _symbols = {};
 
+  /// Calls [method] on [model] through the Odoo session (company-aware) and returns the raw result.
   Future<dynamic> _call(
     String model,
     String method,
@@ -67,8 +70,8 @@ class SaleOrderService {
           ids.add((v.first as num).toInt());
         }
       }
-    } catch (e) {
-      debugPrint('SaleOrderService: $model.sale_order_id unavailable: $e');
+    } catch (_) {
+      // The model or field may not exist on this Odoo version; skip it.
     }
 
     // Quotations created from the task / visit itself.
@@ -84,12 +87,15 @@ class SaleOrderService {
           if (r is Map && r['id'] is num) ids.add((r['id'] as num).toInt());
         }
       }
-    } catch (e) {
-      debugPrint('SaleOrderService: sale.order.$sourceField unavailable: $e');
+    } catch (_) {
+      // The model or field may not exist on this Odoo version; skip it.
     }
     return ids;
   }
 
+  /// Resolves the symbol of an Odoo many2one [currency] value (`[id, name]`).
+  ///
+  /// Returns an empty string when the value is malformed or the lookup fails.
   Future<String> _currencySymbol(dynamic currency) async {
     if (currency is! List || currency.isEmpty || currency.first is! num) {
       return '';
@@ -143,6 +149,8 @@ class SaleOrderService {
     }
   }
 
+  /// Loads the lines of [order], keeping the order's own line sequence
+  /// (section and note lines stay with their products).
   Future<List<SaleOrderLine>> fetchLines(SaleOrderSummary order) async {
     if (order.lineIds.isEmpty) return [];
     final rows = await _call('sale.order.line', 'read', [

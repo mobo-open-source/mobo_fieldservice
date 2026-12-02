@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../../shared/widgets/cards/stat_tile.dart';
 import '../../../../shared/widgets/loaders/shimmer_skeleton.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Skeleton placeholder shown while the employee detail screen loads.
+///
+/// Mirrors the layout of the hero card, contact card, donut chart and stat tiles
+/// so the content does not jump when the real data arrives.
 class EmployeeDetailShimmer extends StatelessWidget {
   const EmployeeDetailShimmer({super.key});
 
@@ -22,24 +27,24 @@ class EmployeeDetailShimmer extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          /// ── Hero card shimmer ──────────────────────────────────────
+          // ── Hero card shimmer ──────────────────────────────────────
           _CardShell(
             cardBg: cardBg,
             border: border,
             shadow: shadow,
             child: Column(
               children: [
-                /// Avatar
+                // Avatar
                 SkeletonBox(
                   height: 88,
                   width: 88,
                   borderRadius: BorderRadius.circular(88 * 0.22),
                 ),
                 const SizedBox(height: 14),
-                /// Name
+                // Name
                 const SkeletonLine(width: 160, height: 18),
                 const SizedBox(height: 10),
-                /// Job title badge
+                // Job title badge
                 SkeletonBox(
                   height: 26,
                   width: 100,
@@ -48,7 +53,7 @@ class EmployeeDetailShimmer extends StatelessWidget {
                 const SizedBox(height: 16),
                 const Divider(height: 1),
                 const SizedBox(height: 12),
-                /// Meta chips row
+                // Meta chips row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -63,7 +68,7 @@ class EmployeeDetailShimmer extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          /// ── Contact card shimmer ───────────────────────────────────
+          // ── Contact card shimmer ───────────────────────────────────
           _CardShell(
             cardBg: cardBg,
             border: border,
@@ -87,91 +92,11 @@ class EmployeeDetailShimmer extends StatelessWidget {
 
           const SizedBox(height: 20),
 
-          /// ── Section title shimmer ──────────────────────────────────
+          // ── Section title shimmer ──────────────────────────────────
           const SkeletonLine(width: 160, height: 16),
           const SizedBox(height: 12),
 
-          /// ── Hours row shimmer ──────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                  child: _CardShell(
-                cardBg: cardBg,
-                border: border,
-                shadow: shadow,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          SkeletonLine(width: 60, height: 22),
-                          SizedBox(height: 6),
-                          SkeletonLine(width: 80, height: 13),
-                          SizedBox(height: 5),
-                          SkeletonLine(width: 110, height: 10),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SkeletonBox(
-                        height: 44,
-                        width: 44,
-                        borderRadius: BorderRadius.circular(12)),
-                  ],
-                ),
-              )),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: _CardShell(
-                cardBg: cardBg,
-                border: border,
-                shadow: shadow,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          SkeletonLine(width: 60, height: 22),
-                          SizedBox(height: 6),
-                          SkeletonLine(width: 80, height: 13),
-                          SizedBox(height: 5),
-                          SkeletonLine(width: 110, height: 10),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SkeletonBox(
-                        height: 44,
-                        width: 44,
-                        borderRadius: BorderRadius.circular(12)),
-                  ],
-                ),
-              )),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          /// ── Stats grid shimmer (matches dashboard TaskStatsShimmer) ─
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 1.2,
-            children: List.generate(
-              4,
-              (_) => _StatCardShimmer(
-                  cardBg: cardBg, border: border, shadow: shadow),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          /// ── Donut chart card shimmer ───────────────────────────────
+          // ── Donut chart card shimmer ───────────────────────────────
           _CardShell(
             cardBg: cardBg,
             border: border,
@@ -185,7 +110,7 @@ class EmployeeDetailShimmer extends StatelessWidget {
                 const SizedBox(height: 20),
                 Row(
                   children: [
-                    /// Donut placeholder
+                    // Donut placeholder
                     SkeletonBox(
                       height: 130,
                       width: 130,
@@ -209,6 +134,18 @@ class EmployeeDetailShimmer extends StatelessWidget {
               ],
             ),
           ),
+
+          const SizedBox(height: 16),
+
+          // ── Stats grid + hours tiles (same order and size as the real
+          // screen: four task tiles, then the two hours tiles) ──────────
+          StatGrid(
+            children: List.generate(4, (_) => const StatTileSkeleton()),
+          ),
+          const SizedBox(height: 12),
+          StatGrid(
+            children: List.generate(2, (_) => const StatTileSkeleton()),
+          ),
         ],
       ),
     );
@@ -216,6 +153,7 @@ class EmployeeDetailShimmer extends StatelessWidget {
 }
 
 
+/// Rounded, bordered, shadowed card container used by the shimmer sections.
 class _CardShell extends StatelessWidget {
   final Widget child;
   final Color cardBg;
@@ -247,6 +185,7 @@ class _CardShell extends StatelessWidget {
   }
 }
 
+/// Skeleton version of a contact row (icon box, label line, value line, copy icon).
 class _ContactRowShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -274,57 +213,7 @@ class _ContactRowShimmer extends StatelessWidget {
   }
 }
 
-class _StatCardShimmer extends StatelessWidget {
-  final Color cardBg;
-  final Color border;
-  final BoxShadow shadow;
-
-  const _StatCardShimmer({
-    required this.cardBg,
-    required this.border,
-    required this.shadow,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: border),
-        boxShadow: [shadow],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: const [
-                SkeletonLine(width: 40, height: 28),
-                SizedBox(height: 8),
-                SkeletonLine(width: 80, height: 12),
-                SizedBox(height: 6),
-                SkeletonLine(width: 110, height: 10),
-                SizedBox(height: 3),
-                SkeletonLine(width: 80, height: 10),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          SkeletonBox(
-            height: 44,
-            width: 44,
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
+/// Skeleton version of one donut-chart legend row.
 class _LegendShimmer extends StatelessWidget {
   const _LegendShimmer();
 

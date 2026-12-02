@@ -1,4 +1,6 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -40,6 +42,9 @@ class MoboSearchDropdownField<T> extends StatefulWidget {
       _MoboSearchDropdownFieldState<T>();
 }
 
+/// State for [MoboSearchDropdownField]; owns the text controller, focus node
+/// and suggestions controller, and keeps the displayed text in sync with the
+/// selected item.
 class _MoboSearchDropdownFieldState<T>
     extends State<MoboSearchDropdownField<T>> {
   final _ctrl = TextEditingController();
@@ -53,6 +58,7 @@ class _MoboSearchDropdownFieldState<T>
   // the new selectedItem.
   String _lastValidText = '';
 
+  /// Shows the initial selection's text and starts listening for focus changes.
   @override
   void initState() {
     super.initState();
@@ -60,6 +66,8 @@ class _MoboSearchDropdownFieldState<T>
     _focusNode.addListener(_handleFocusChange);
   }
 
+  /// Re-syncs the displayed text when the parent supplies a different
+  /// selection.
   @override
   void didUpdateWidget(MoboSearchDropdownField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -68,6 +76,8 @@ class _MoboSearchDropdownFieldState<T>
     }
   }
 
+  /// Restores the last valid text when the field loses focus without a new
+  /// selection, and rebuilds so the badge/search-box display can swap.
   void _handleFocusChange() {
     // Field lost focus without a new selection being made (e.g. the user
     // typed to search, then tapped away) — snap back to the real value
@@ -80,6 +90,8 @@ class _MoboSearchDropdownFieldState<T>
     if (mounted) setState(() {});
   }
 
+  /// Sets the field text (and the remembered valid text) to the display text of
+  /// [item], or to an empty string when null.
   void _syncText(T? item) {
     final text = item != null ? widget.displayText(item) : '';
     _ctrl.text = text;
@@ -106,6 +118,11 @@ class _MoboSearchDropdownFieldState<T>
     super.dispose();
   }
 
+  /// Returns the items matching [pattern] (case-insensitive substring), with the
+  /// current selection first.
+  ///
+  /// An empty pattern, or one equal to the current selection's own text, lists
+  /// every item.
   Future<List<T>> _search(String pattern) async {
     final term = pattern.trim().toLowerCase();
     final selectedText = widget.selectedItem != null
@@ -137,6 +154,10 @@ class _MoboSearchDropdownFieldState<T>
     return reordered;
   }
 
+  /// Builds the label and the [TypeAheadField].
+  ///
+  /// When idle with a selection and a [MoboSearchDropdownField.selectedBadgeBuilder],
+  /// the value is shown as a badge; tapping it opens the full list.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
@@ -236,10 +257,7 @@ class _MoboSearchDropdownFieldState<T>
                           child: SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.primary,
-                            ),
+                            child: MoboLoader(color: AppColors.primary),
                           ),
                         )
                       : null,
@@ -250,8 +268,15 @@ class _MoboSearchDropdownFieldState<T>
                               size: 18,
                               color: isDark ? Colors.white38 : Colors.black45),
                         )
-                      : Icon(Icons.keyboard_arrow_down_rounded,
-                          size: 20, color: hintColor),
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Center(widthFactor: 1, heightFactor: 1, child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedArrowDown01,
+                              size: 18,
+                              color: isDark
+                                  ? Colors.grey[400]!
+                                  : Colors.grey[600]!)),
+                        ),
                 ),
               ),
             );
@@ -329,6 +354,7 @@ class _MoboSearchDropdownFieldState<T>
     );
   }
 
+  /// Builds the field label, followed by a red asterisk when required.
   Widget _buildLabel() {
     return Text.rich(
       TextSpan(

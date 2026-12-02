@@ -10,7 +10,9 @@ import '../../../core/services/reset_password_service.dart';
 
 /// Screen for initiating the password reset process via email.
 class ResetPasswordScreen extends StatefulWidget {
+  /// Server URL the reset request is sent to; null when unknown.
   final String? url;
+  /// Database the account belongs to; null when unknown.
   final String? database;
 
   const ResetPasswordScreen({super.key, this.url, this.database});
@@ -19,19 +21,29 @@ class ResetPasswordScreen extends StatefulWidget {
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
+/// State for [ResetPasswordScreen]; owns the email field, request state and the success animation.
 class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     with TickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
+  /// Controller for the email / login field.
   final _emailController = TextEditingController();
 
+  /// True while the reset request is in flight; disables the form and back navigation.
   bool _isLoading = false;
+  /// Becomes true after the first submit so validation messages only show once attempted.
   bool _shouldValidate = false;
+  /// Whether the email is empty or malformed, which tints the field's error icon.
   bool _emailHasError = false;
+  /// Failure message shown above the Send button, or null.
   String? _errorMessage;
+  /// Confirmation message returned by the server; when set, the success card replaces the form.
   String? _successMessage;
 
+  /// Drives the fade / slide-in of the success card.
   late AnimationController _successAnimationController;
+  /// Opacity animation of the success card.
   late Animation<double> _successFadeAnimation;
+  /// Slide-up animation of the success card.
   late Animation<Offset> _successSlideAnimation;
 
   @override
@@ -65,6 +77,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     super.dispose();
   }
 
+  /// Validates the email and asks the server to send a password reset link.
+  ///
+  /// Shows the success card on success or an inline error otherwise, with matching
+  /// haptic feedback. A result flagged `requiresWebView` only triggers haptics.
   Future<void> _sendResetEmail() async {
     FocusScope.of(context).unfocus();
 
@@ -131,6 +147,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     }
   }
 
+  /// Builds the screen: background, header, form or success state, and the back button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -234,6 +251,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the icon, title, instructions and server label at the top of the screen.
   Widget _buildHeader() {
     return Column(
       children: [
@@ -279,6 +297,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the email field, the animated error row and the Send button.
   Widget _buildForm() {
     return Form(
       key: _formKey,
@@ -447,6 +466,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the "Email Sent!" card showing the server's confirmation message.
   Widget _buildSuccessMessage() {
     return Container(
       padding: const EdgeInsets.all(32),
@@ -483,6 +503,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 
+  /// Builds the button that leaves the screen after a successful request.
   Widget _buildBackToLoginButton() {
     return SizedBox(
       height: 48,

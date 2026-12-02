@@ -7,6 +7,10 @@ import '../provider/employee_provider.dart';
 import '../widgets/employee_filter_sheet.dart';
 import '../widgets/employee_list_body.dart';
 
+/// Assignee list tab: search bar, filter status row and the paged list.
+///
+/// State lives in [AssigneeProvider]; the first fetch happens after the first
+/// frame, and later visits refresh the list.
 class AssigneeListScreen extends StatefulWidget {
   const AssigneeListScreen({super.key});
 
@@ -14,8 +18,11 @@ class AssigneeListScreen extends StatefulWidget {
   State<AssigneeListScreen> createState() => _AssigneeListScreenState();
 }
 
+/// State for [AssigneeListScreen]; owns the search controller and triggers loading.
 class _AssigneeListScreenState extends State<AssigneeListScreen> {
+  /// Controller of the search box.
   final _searchCtrl = TextEditingController();
+  /// The shared assignee provider, captured once in [initState].
   late final AssigneeProvider _provider;
 
   @override
@@ -24,12 +31,15 @@ class _AssigneeListScreenState extends State<AssigneeListScreen> {
     _provider = context.read<AssigneeProvider>();
     _provider.addListener(_onProviderChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_provider.assignees.isEmpty && !_provider.isLoading) {
+      if (!_provider.hasFetched) {
         _provider.fetchAssignees();
+      } else {
+        _provider.refresh();
       }
     });
   }
 
+  /// Fetches the assignees if the provider was reset (for example on a company switch) and nothing is loading.
   void _onProviderChanged() {
     if (!_provider.hasFetched && !_provider.isLoading && _provider.error == null) {
       _provider.fetchAssignees();
@@ -57,12 +67,12 @@ class _AssigneeListScreenState extends State<AssigneeListScreen> {
           groupByLabel:   p.groupBy != AssigneeGroupBy.none ? p.groupBy.label : null,
           isDark:         isDark,
           paginationText: p.paginationText,
-          canPrev:        p.canGoPrev,
-          canNext:        p.canGoNext,
-          onPrev:         () => context.read<AssigneeProvider>().prevPage(),
-          onNext:         () => context.read<AssigneeProvider>().nextPage(),
+          canPrev: p.canGoPrev,
+          canNext: p.canGoNext,
+          onPrev: () => context.read<AssigneeProvider>().prevPage(),
+          onNext: () => context.read<AssigneeProvider>().nextPage(),
           hasMultiplePages: p.totalPages > 1,
-          hasRecords:     p.totalCount > 0,
+          hasRecords: p.totalCount > 0,
         ),
 
         const Expanded(child: AssigneeListBody()),
@@ -71,6 +81,7 @@ class _AssigneeListScreenState extends State<AssigneeListScreen> {
   }
 }
 
+/// Search box with a filter button that opens the assignee filter sheet.
 class _SearchBar extends StatelessWidget {
   final TextEditingController ctrl;
   final bool isDark;

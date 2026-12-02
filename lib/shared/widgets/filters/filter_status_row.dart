@@ -30,6 +30,14 @@ class FilterStatusRow extends StatelessWidget {
   /// there's nothing to show, so the whole pagination block is hidden.
   final bool hasRecords;
 
+  /// Optional view switcher (e.g. Kanban / List) shown ahead of the
+  /// pagination. Unlike the pagination it stays even when there are no
+  /// records, so the user can always change view. Screens without one (the
+  /// timesheet and assignee lists) leave it null and are unchanged.
+  final Widget? viewSelector;
+
+  /// Creates the row. [filterCount] and [groupByLabel] drive the left badges; the
+  /// remaining parameters are passed through to [PaginationControls].
   const FilterStatusRow({
     super.key,
     required this.filterCount,
@@ -42,8 +50,12 @@ class FilterStatusRow extends StatelessWidget {
     required this.onNext,
     required this.hasMultiplePages,
     required this.hasRecords,
+    this.viewSelector,
   });
 
+  /// Builds the row: filter and group-by badges (or "No filters applied") on the
+  /// left, then the optional [viewSelector] and, when [hasRecords] is true, the
+  /// pagination controls on the right.
   @override
   Widget build(BuildContext context) {
     final hasFilter = filterCount > 0;
@@ -55,16 +67,30 @@ class FilterStatusRow extends StatelessWidget {
       child: Row(
         children: [
           // ── Left: filter + groupBy badges ──────────────────────────────
+          // Flexible + horizontal scroll so that, with a view selector
+          // sharing the row on a narrow phone, the badges give way instead
+          // of overflowing (mobo_crm does the same with its chips).
+          // Expanded (not Spacer + Flexible, which would split the free
+          // space 50/50 and clip the badges while room is left).
           if (hasFilter || hasGroup)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (hasFilter) _ActiveFilterPill(isDark: isDark, count: filterCount),
-                if (hasFilter && hasGroup) const SizedBox(width: 8),
-                if (hasGroup) _GroupByPill(label: groupByLabel!),
-              ],
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (hasFilter)
+                        _ActiveFilterPill(isDark: isDark, count: filterCount),
+                      if (hasFilter && hasGroup) const SizedBox(width: 8),
+                      if (hasGroup) _GroupByPill(label: groupByLabel!),
+                    ],
+                  ),
+                ),
+              ),
             )
-          else
+          else ...[
             // ── No filter text ─────────────────────────────────────────
             Text(
               'No filters applied',
@@ -74,10 +100,12 @@ class FilterStatusRow extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
-
-          // ── Right: pagination ─────────────────────────────────────────
-          if (hasRecords) ...[
             const Spacer(),
+          ],
+
+          // ── Right: view selector + pagination ─────────────────────────
+          ?viewSelector,
+          if (hasRecords)
             PaginationControls(
               canGoToPreviousPage: canPrev,
               canGoToNextPage: canNext,
@@ -87,7 +115,6 @@ class FilterStatusRow extends StatelessWidget {
               isDark: isDark,
               showArrows: hasMultiplePages,
             ),
-          ],
         ],
       ),
     );
@@ -99,6 +126,7 @@ class FilterStatusRow extends StatelessWidget {
 /// Sizes: padding 10×5, borderRadius 20, count bold 12, label 12, gap 5.
 /// Solid black + white text regardless of theme (matches the reference
 /// design exactly — this pill doesn't invert for dark mode).
+/// Black pill showing the number of active filters (theme-independent).
 class _ActiveFilterPill extends StatelessWidget {
   final bool isDark;
   final int count;
@@ -142,6 +170,7 @@ class _ActiveFilterPill extends StatelessWidget {
 ///
 /// Sizes: padding 8×6, borderRadius 12, icon size 14, label 12 w500,
 /// maxWidth 50 with ellipsis.
+/// Black pill showing the current group-by label next to a layer icon.
 class _GroupByPill extends StatelessWidget {
   final String label;
 

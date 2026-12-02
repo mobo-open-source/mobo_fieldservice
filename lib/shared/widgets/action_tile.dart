@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// List row for a settings / profile action: leading icon, [title], optional
+/// [subtitle] and a trailing chevron (or [trailing]).
+///
+/// When [destructive] the title and icon use the error colour; [iconColor]
+/// overrides the icon colour.
 class ActionTile extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -22,6 +27,7 @@ class ActionTile extends StatelessWidget {
     this.iconColor,
   });
 
+  /// Builds the [ListTile] with theme-aware colours.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

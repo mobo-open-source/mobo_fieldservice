@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import '../../../core/const/timer_rules.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -10,9 +11,16 @@ import '../../../shared/widgets/pickers/duration_picker_sheet.dart';
 import '../../../shared/widgets/forms/voice_note_field.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Dialog shown when a timer is stopped, to confirm the duration and describe the work before saving the timesheet.
+///
+/// Adjusting the time is possible through the duration picker; the description can
+/// be dictated. It pops with true when the entry was saved and false otherwise.
 class TimesheetEntrySheet extends StatefulWidget {
+  /// The task or shift the timer ran on.
   final ProjectItem task;
+  /// Id of the timesheet line created when the timer started.
   final int timesheetId;
+  /// Time recorded by the timer; the dialog starts from this value.
   final Duration elapsed;
 
   const TimesheetEntrySheet({
@@ -22,6 +30,9 @@ class TimesheetEntrySheet extends StatefulWidget {
     required this.elapsed,
   });
 
+  /// Shows the dialog and returns whether the timesheet was saved.
+  ///
+  /// Reuses the app's shared [TimesheetProvider], which owns the running timer.
   static Future<bool> show(
     BuildContext context, {
     required ProjectItem task,
@@ -54,27 +65,34 @@ class TimesheetEntrySheet extends StatefulWidget {
   State<TimesheetEntrySheet> createState() => _TimesheetEntrySheetState();
 }
 
+/// State for [TimesheetEntrySheet]; owns the description, speech input and save flow.
 class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
+  /// Controller of the description field.
   final _descCtrl = TextEditingController();
+  /// Speech recognizer used to dictate the description.
   final _speech = stt.SpeechToText();
+  /// Whether speech recognition is currently active.
   bool _isListening = false;
+  /// Whether speech recognition initialised successfully on this device.
   bool _speechAvailable = false;
+  /// Description text as it was before the current speech session started.
   String _textBeforeSpeech = '';
 
-  /// base text before current speech session
+  // base text before current speech session
 
-  // Editable copy of the timer's elapsed duration. Started at 1 second (or
-  // any sub-minute value) it would otherwise be impossible to save — there
-  // was previously no way to adjust it before the minimum-1-minute rule was
-  // enforced, so tapping Save would just fail with no way to fix it.
+  /// Editable copy of the timer's elapsed duration. Started at 1 second (or
+  /// any sub-minute value) it would otherwise be impossible to save — there
+  /// was previously no way to adjust it before the minimum-1-minute rule was
+  /// enforced, so tapping Save would just fail with no way to fix it.
   late Duration _elapsed = minimumTimesheet(widget.elapsed);
 
-  // Set when a save attempt fails, shown inline instead of relying solely on
-  // a SnackBar — a SnackBar is anchored to the page's Scaffold underneath
-  // this dialog's modal barrier, so it renders behind/obscured by the
-  // barrier and is easy to miss while the dialog is still open on top.
+  /// Set when a save attempt fails, shown inline instead of relying solely on
+  /// a SnackBar — a SnackBar is anchored to the page's Scaffold underneath
+  /// this dialog's modal barrier, so it renders behind/obscured by the
+  /// barrier and is easy to miss while the dialog is still open on top.
   String? _errorText;
 
+  /// Whether the duration is at least one minute, the minimum Odoo accepts.
   bool get _isDurationValid => _elapsed.inSeconds >= 60;
 
   @override
@@ -83,6 +101,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
     _initSpeech();
   }
 
+  /// Initialises speech recognition and stops the listening state on errors or when it ends.
   Future<void> _initSpeech() async {
     _speechAvailable = await _speech.initialize(
       onError: (_) => setState(() => _isListening = false),
@@ -95,6 +114,10 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
     setState(() {});
   }
 
+  /// Starts or stops dictation into the description field.
+  ///
+  /// Interim results replace only the spoken portion; a final result becomes the new
+  /// base text. Shows an error snackbar when speech recognition is unavailable.
   Future<void> _toggleListening() async {
     if (!_speechAvailable) {
       CustomSnackbar.showError(
@@ -113,14 +136,14 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
         onResult: (result) {
           final words = result.recognizedWords;
           if (words.isNotEmpty) {
-            /// Replace only the speech portion so interim results don't stack up
+            // Replace only the speech portion so interim results don't stack up
             final base = _textBeforeSpeech;
             _descCtrl.text = base.isEmpty ? words : '$base $words';
             _descCtrl.selection = TextSelection.fromPosition(
               TextPosition(offset: _descCtrl.text.length),
             );
 
-            /// On a final result, lock in the text as the new base
+            // On a final result, lock in the text as the new base
             if (result.finalResult) {
               _textBeforeSpeech = _descCtrl.text;
             }
@@ -142,6 +165,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
     super.dispose();
   }
 
+  /// Formats [d] as `HH:MM:SS`.
   String _formatElapsed(Duration d) {
     final h = d.inHours.toString().padLeft(2, '0');
     final m = (d.inMinutes % 60).toString().padLeft(2, '0');
@@ -149,10 +173,12 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
     return '$h:$m:$s';
   }
 
+  /// Closes the dialog without saving (pops false).
   void _cancel() {
     Navigator.of(context).pop(false);
   }
 
+  /// Lets the user adjust the duration through the shared duration picker and clears any error.
   Future<void> _pickDuration() async {
     final hours = await DurationPickerSheet.pickHours(
       context,
@@ -166,6 +192,10 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
     }
   }
 
+  /// Saves the timesheet through [provider] and closes the dialog with true on success.
+  ///
+  /// Rejects durations under one minute, clears the global timer right after a
+  /// successful save, and otherwise shows the error inline.
   Future<void> _submit(TimesheetProvider provider) async {
     if (!_isDurationValid) {
       setState(
@@ -282,7 +312,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              /// Title
+              // Title
               Text(
                 'Save Timesheet',
                 style: TextStyle(
@@ -293,7 +323,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
               ),
               const SizedBox(height: 6),
 
-              /// Duration in pink — tap to adjust via the shared duration picker
+              // Duration in pink — tap to adjust via the shared duration picker
               GestureDetector(
                 onTap: _pickDuration,
                 child: Row(
@@ -336,7 +366,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
               ],
               const SizedBox(height: 18),
 
-              /// Description field
+              // Description field
               VoiceNoteField(
                 controller: _descCtrl,
                 isListening: _isListening,
@@ -348,7 +378,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
               ),
               const SizedBox(height: 20),
 
-              /// Buttons
+              // Buttons
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _descCtrl,
                 builder: (_, value, _) {
@@ -356,7 +386,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
                   final canSave = hasText && _isDurationValid;
                   return Row(
                     children: [
-                      /// Cancel — outlined
+                      // Cancel — outlined
                       Expanded(
                         child: OutlinedButton(
                           onPressed: provider.isSubmitting ? null : _cancel,
@@ -382,7 +412,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
                       ),
                       const SizedBox(width: 12),
 
-                      /// Save — grey (shared disabled style) when empty, primary pink when typed
+                      // Save — grey (shared disabled style) when empty, primary pink when typed
                       Expanded(
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
@@ -393,10 +423,13 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: primaryColor,
                               foregroundColor: Colors.white,
-                              disabledBackgroundColor:
-                                  AppColors.buttonDisabledBg(isDark),
-                              disabledForegroundColor:
-                                  AppColors.buttonDisabledFg,
+                              // Mobo while saving; grey = nothing to save.
+                              disabledBackgroundColor: provider.isSubmitting
+                                  ? primaryColor
+                                  : AppColors.buttonDisabledBg(isDark),
+                              disabledForegroundColor: provider.isSubmitting
+                                  ? Colors.white
+                                  : AppColors.buttonDisabledFg,
                               elevation: 0,
                               padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
@@ -404,14 +437,7 @@ class _TimesheetEntrySheetState extends State<TimesheetEntrySheet> {
                               ),
                             ),
                             child: provider.isSubmitting
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
+                                ? const ButtonLoading(label: 'Saving...')
                                 : const Text(
                                     'Save',
                                     style: TextStyle(

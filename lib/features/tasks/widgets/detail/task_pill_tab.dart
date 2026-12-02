@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// A pill-shaped tab button used to switch sections on the task detail screen.
+/// The selected tab is filled black with white text.
 class TaskPillTab extends StatelessWidget {
+  /// Text shown in the pill.
   final String label;
+  /// Whether this tab is the currently selected one.
   final bool selected;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Called when the pill is tapped.
   final VoidCallback onTap;
 
   const TaskPillTab({

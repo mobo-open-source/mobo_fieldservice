@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,10 +9,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_entry.dart';
 import '../../../core/services/database_expiry_service.dart';
+import '../../../core/services/secure_storage_service.dart';
 import '../../../shared/widgets/dialogs/access_denied_dialog.dart';
 import '../providers/login_provider.dart';
 import '../services/odoo_totp_service.dart';
 import 'login_layout.dart';
+import '../../../features/dashboard/provider/timesheet_provider.dart';
+import '../../../features/dashboard/provider/dashboard_task_provider.dart';
+import '../../../features/dashboard/provider/check_in_provider.dart';
+import '../../../features/dashboard/provider/task_stats_provider.dart';
+import '../../../features/tasks/provider/task_provider.dart';
+import '../../../features/shifts/provider/shift_list_provider.dart';
+import '../../../features/employee/provider/employee_provider.dart';
+import '../../../features/timesheet/provider/timesheet_list_provider.dart';
+import '../../../features/map/provider/map_provider.dart';
+import '../../profile/providers/profile_provider.dart';
 
 /// Two-factor (TOTP) step of login.
 ///
@@ -22,10 +32,15 @@ import 'login_layout.dart';
 /// Odoo 17, 18 and 19, and for what replaced the previous hidden-WebView
 /// implementation.
 class TotpPage extends StatefulWidget {
+  /// Server URL the user is signing in to.
   final String serverUrl;
+  /// Database the user is signing in to.
   final String database;
+  /// Login name entered on the credentials screen.
   final String username;
+  /// Password entered on the credentials screen; replayed to start the MFA session.
   final String password;
+  /// Connection protocol selected during login (passed through from [LoginProvider]).
   final String protocol;
 
   const TotpPage({
@@ -41,19 +56,26 @@ class TotpPage extends StatefulWidget {
   State<TotpPage> createState() => _TotpPageState();
 }
 
+/// State for [TotpPage]; manages the pending MFA session and the code submission.
 class _TotpPageState extends State<TotpPage> {
+  /// Controller for the six-digit code field.
   final _totpController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  /// HTTP client used to start the MFA session and verify the code.
   final _totpService = OdooTotpService();
 
+  /// Error text shown above the Authenticate button, or null.
   String? _error;
+  /// True while a code is being verified; locks the form and back button.
   bool _verifying = false;
+  /// Whether the code field is non-empty, which enables the Authenticate button.
   bool _isButtonEnabled = false;
 
   /// The MFA-pending `session_id` from the password step. Odoo requires the
   /// code to be posted on the *same* session that holds `pre_uid`, so this
   /// is established once up front and reused for each attempt.
   String? _pendingSessionId;
+  /// In-flight or completed request for the pending session, shared by warm-up and later submits.
   Future<String?>? _pendingSessionFuture;
   /// Set by [_startPendingSession] when the password step itself failed for
   /// a reason worth telling apart from a generic connectivity problem (e.g.
@@ -72,6 +94,10 @@ class _TotpPageState extends State<TotpPage> {
     _pendingSessionFuture = _startPendingSession();
   }
 
+  /// Runs the password step to obtain an MFA-pending session id.
+  ///
+  /// Returns null on failure without throwing; an expired database is recorded in
+  /// [_pendingSessionError] so [_submitTotp] can report it.
   Future<String?> _startPendingSession() async {
     try {
       _pendingSessionError = null;
@@ -86,8 +112,7 @@ class _TotpPageState extends State<TotpPage> {
     } on DatabaseExpiredException {
       _pendingSessionError = DatabaseExpiredException.message;
       return null;
-    } catch (e) {
-      log('otp_page: could not start the pending 2FA session: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -118,6 +143,11 @@ class _TotpPageState extends State<TotpPage> {
     _pendingSessionFuture = null;
   }
 
+  /// Validates the entered code, verifies it and completes the login.
+  ///
+  /// On success finalizes the session, resets feature providers and opens the app
+  /// entry; an access-denied account shows a dialog and returns to the previous
+  /// screen. A wrongly typed code keeps the pending session for another try.
   Future<void> _submitTotp() async {
     if (_verifying) return;
 
@@ -191,12 +221,23 @@ class _TotpPageState extends State<TotpPage> {
         return;
       }
 
+      if (mounted) {
+        context.read<TimesheetProvider>().reset();
+        context.read<DashboardTaskProvider>().reset();
+        context.read<TaskProvider>().reset();
+        context.read<ShiftListProvider>().reset();
+        context.read<AssigneeProvider>().reset();
+        context.read<TimesheetListProvider>().reset();
+        context.read<TaskStatsProvider>().reset();
+        context.read<CheckInProvider>().reset();
+        context.read<MapProvider>().reset();
+        context.read<ProfileProvider>().resetState();
+      }
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const AppEntry()),
       );
-    } catch (e, st) {
-      log('otp_page: verification failed: $e\n$st');
+    } catch (_) {
       if (mounted) {
         setState(() => _error = 'Authentication failed. Please try again.');
       }
@@ -215,7 +256,7 @@ class _TotpPageState extends State<TotpPage> {
     required Map<String, dynamic> sessionInfo,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('sessionId', sessionId);
+    await SecureStorageService.instance.writeSessionId(sessionId);
     await prefs.setString('username', widget.username);
     await prefs.setString('url', widget.serverUrl);
     await prefs.setString('database', widget.database);
@@ -240,6 +281,7 @@ class _TotpPageState extends State<TotpPage> {
     super.dispose();
   }
 
+  /// Builds the page: background, back button, header and code form.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -307,6 +349,7 @@ class _TotpPageState extends State<TotpPage> {
     );
   }
 
+  /// Builds the icon, title, instruction text and server label shown above the form.
   Widget _buildHeader() {
     return Column(
       children: [
@@ -351,6 +394,7 @@ class _TotpPageState extends State<TotpPage> {
     );
   }
 
+  /// Builds the code field, the animated error row and the Authenticate button.
   Widget _buildForm() {
     return Form(
       key: _formKey,

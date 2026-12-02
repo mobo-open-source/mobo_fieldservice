@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import '../const/required_modules.dart';
 import 'package:flutter/foundation.dart';
+import 'package:odoo_rpc/odoo_rpc.dart';
 import '../services/connectivity_service.dart';
 
 /// Maps raw Odoo exceptions to user-friendly messages.
@@ -8,6 +12,59 @@ import '../services/connectivity_service.dart';
 /// surface as stringified exceptions from the HTTP layer (werkzeug NotFound,
 /// KeyError on model names, etc.).
 class OdooErrorMapper {
+  /// Shown when a request reached data of a company that isn't selected --
+  /// typically right after switching companies.
+  static const String companyMessage =
+      'This data belongs to a company that is not selected. Choose that '
+      'company in the company switcher, or pull down to reload.';
+
+  /// Odoo refused the request because of the selected companies: a company
+  /// the user can't use in `allowed_company_ids`, or a record of a company
+  /// that isn't selected (the multi-company record rules).
+  static bool isCompanyError(Object error) {
+    final raw = error.toString().toLowerCase();
+    return raw.contains('unauthorized or invalid companies') ||
+        raw.contains('access to unauthorized') ||
+        raw.contains('multi-company');
+  }
+
+  /// The field and model of an "Invalid field" error -- Odoo 17-19 say
+  /// `Invalid field 'x' on model 'y'`, Odoo 20 `Invalid field 'x' on 'y'`.
+  static ({String field, String model})? invalidField(Object error) {
+    final m = RegExp(
+      r"Invalid field '([a-zA-Z0-9_]+)' on (?:model )?'([a-zA-Z0-9_.]+)'",
+    ).firstMatch(error.toString());
+    if (m == null) return null;
+    return (field: m.group(1)!, model: m.group(2)!);
+  }
+
+  /// A message from [toUserMessage] about a module that isn't installed.
+  static bool isModuleMessage(String message) =>
+      message.startsWith('Missing Module') ||
+      message.startsWith('Required module') ||
+      message.contains('not installed');
+
+  /// The connection, not the server, failed.
+  static bool isNetworkError(Object error) {
+    if (error is NoInternetException ||
+        error is ServerUnreachableException ||
+        error is SocketException ||
+        error is TimeoutException) {
+      return true;
+    }
+    final raw = error.toString();
+    return raw.contains('SocketException') ||
+        raw.contains('Failed host lookup') ||
+        raw.contains('Connection refused') ||
+        raw.contains('Connection reset') ||
+        raw.contains('ClientException');
+  }
+
+  /// Turns [error] into a short message that is safe to show to the user.
+  ///
+  /// Checks, in order: connectivity failures, company-selection errors, missing fields, missing
+  /// models (naming the module to install), 404s, access, authentication, database and session
+  /// problems, then the message Odoo itself supplied, and finally a generic fallback.
   static String toUserMessage(Object error) {
     final raw = error.toString();
 
@@ -17,6 +74,25 @@ class OdooErrorMapper {
     }
     if (error is ServerUnreachableException) {
       return 'Cannot reach the server. Please verify the server URL and your network connection.';
+    }
+    if (isNetworkError(error)) {
+      return 'Cannot reach the server. Please check your connection and try again.';
+    }
+
+    // Before the generic access check below: these are AccessErrors too,
+    // but about the selected companies, not the user's rights.
+    if (isCompanyError(error)) return companyMessage;
+
+    // A field a module adds is missing: that module isn't installed.
+    final missing = invalidField(error);
+    if (missing != null) {
+      final modules = RequiredModules.forField(missing.model, missing.field);
+      if (modules != null) {
+        return 'Missing Module: ${RequiredModules.notInstalled(modules)}';
+      }
+      return 'Missing Module: this server has no "${missing.field}" on '
+          '${missing.model}. The Odoo module that adds it is not '
+          'installed.\n\nPlease ask your administrator to install it.';
     }
 
     // Common 404 from /web/dataset with KeyError for models
@@ -83,10 +159,41 @@ class OdooErrorMapper {
       return 'Database not found. Please verify your database name and server configuration.';
     }
 
+    // Session expired
+    if (raw.contains('Session Expired') ||
+        raw.contains('SessionExpired') ||
+        raw.contains('session_expired')) {
+      return 'Your session has expired. Please sign in again.';
+    }
+
+    // Anything else Odoo explains itself (a UserError, a ValidationError...):
+    // its own message, not a generic one.
+    final odooMessage = _odooMessage(error);
+    if (odooMessage != null) return odooMessage;
+
     // Default fallback keeps it short
     return 'Unexpected server error. Please try again or contact support.';
   }
 
+  /// The user-facing text of an Odoo error, when it has one.
+  static String? _odooMessage(Object error) {
+    if (error is! OdooException) return null;
+    final err = error.error;
+    if (err is Map) {
+      final data = err['data'];
+      if (data is Map) {
+        final msg = data['message']?.toString().trim() ?? '';
+        if (msg.isNotEmpty) return msg;
+      }
+      final top = err['message']?.toString().trim() ?? '';
+      if (top.isNotEmpty && top != 'Odoo Server Error') return top;
+    }
+    return null;
+  }
+
+  /// Returns an explanation of which Odoo app provides [model], or null when the model is unknown.
+  ///
+  /// Used as a fallback when [RequiredModules] has no entry for the model.
   static String? _moduleHintForModel(String model) {
     switch (model) {
       // Inventory/Stock related

@@ -8,12 +8,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/services/secure_storage_service.dart';
 
+/// State holder for the signed-in user's profile.
+///
+/// Loads the user from `res.users` (merged with their `res.partner` contact and,
+/// when the HR module is installed, employee fields), caches it locally, and
+/// writes edits back. Edits are queued and applied locally while offline and
+/// replayed once connectivity returns. Differences between Odoo 17, 18 and 19
+/// (mobile field, HR job title) are detected at runtime.
 class ProfileProvider extends ChangeNotifier {
+  /// True until the first profile load (or cached copy) is available.
   bool _isLoading = true;
+  /// Latest profile record, merged from `res.users` and `res.partner`; null until loaded.
   Map<String, dynamic>? _userData;
+  /// Decoded profile picture bytes, if the user has one.
   Uint8List? _userAvatar;
+  /// Message of the last failed load or update, if any.
   String? _error;
+  /// Last known connectivity state; when false, edits are queued instead of sent.
   bool _hasInternet = true;
 
   /// Whether the LAST `fetchUserProfile()` failure was actually a
@@ -32,14 +45,20 @@ class ProfileProvider extends ChangeNotifier {
   /// time the RPC round-trip finishes -- see the comment at that check for
   /// why this is needed.
   int _sessionGeneration = 0;
+  /// Countries loaded for the address pickers.
   List<Map<String, dynamic>> _countries = [];
+  /// States of the currently selected country.
   List<Map<String, dynamic>> _states = [];
+  /// Whether the country list is being loaded.
   bool _isLoadingCountries = false;
+  /// Whether the state list is being loaded.
   bool _isLoadingStates = false;
 
+  /// Subscription to connectivity changes; cancelled in [dispose].
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
 
+  /// Returns "Good Morning" (05:00-11:59), "Good Afternoon" (12:00-17:59) or "Good Evening" for the current local time.
   String getGreeting() {
     final currentTime = DateTime.now();
     final hour = currentTime.hour;
@@ -53,12 +72,17 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// SharedPreferences key for the cached profile JSON.
   static const String _cacheKeyUser = 'user_profile';
+  /// SharedPreferences key meant for the profile's last write date; not currently used.
   static const String _cacheKeyUserWriteDate = 'user_profile_write_date';
+  /// SharedPreferences key for queued offline `res.users` edits.
   static const String _cacheKeyPendingUserUpdates =
       'user_profile_pending_users';
+  /// SharedPreferences key for queued offline `res.partner` edits.
   static const String _cacheKeyPendingPartnerUpdates =
       'user_profile_pending_partner';
+  /// SharedPreferences key for the persisted result of the HR field probe.
   static const String _cacheKeyHrFields = 'user_profile_hr_fields';
 
   bool get isLoading => _isLoading;
@@ -71,11 +95,16 @@ class ProfileProvider extends ChangeNotifier {
   bool get isLoadingCountries => _isLoadingCountries;
   bool get isLoadingStates => _isLoadingStates;
 
+  /// Replaces the in-memory profile with [data] and notifies listeners (does not persist it).
   void setUserData(Map<String, dynamic> data) {
     _userData = data;
     notifyListeners();
   }
 
+  /// Converts an Odoo field value to editable text.
+  ///
+  /// Odoo returns `false` for empty fields, so `null`, `false`, an empty string and
+  /// the string "false" all become an empty string.
   String normalizeForEdit(dynamic value) {
     if (value == null) return '';
     if (value is bool) return value ? 'true' : '';
@@ -170,8 +199,8 @@ class ProfileProvider extends ChangeNotifier {
       if (fieldsInfo is Map) for (final k in fieldsInfo.keys) k.toString(),
     };
 
-    /// Same precedence as before: a custom/Studio field wins over the
-    /// standard one when a database has both.
+    // Same precedence as before: a custom/Studio field wins over the
+    // standard one when a database has both.
     _mobileFieldName = const ['mobile_phone', 'x_studio_mobile_phone', 'mobile']
         .cast<String?>()
         .firstWhere((f) => present.contains(f), orElse: () => null);
@@ -195,15 +224,17 @@ class ProfileProvider extends ChangeNotifier {
   /// hiding the read-only "Company" field on Profile Details for Odoo 17
   /// (see `isOdoo17`).
   int? _serverMajorVersion;
+  /// Whether the connected server runs Odoo 17.
   bool get isOdoo17 => _serverMajorVersion == 17;
 
+  /// Resolves [_serverMajorVersion] from the session once; a failure leaves it unresolved so the next fetch retries.
   Future<void> _resolveServerVersion() async {
     if (_serverMajorVersion != null) return;
     try {
       _serverMajorVersion = await OdooSessionManager.getServerMajorVersion();
     } catch (_) {
-      /// Leave unresolved so the next fetch retries instead of permanently
-      /// treating the version as unknown.
+      // Leave unresolved so the next fetch retries instead of permanently
+      // treating the version as unknown.
     }
   }
 
@@ -230,7 +261,9 @@ class ProfileProvider extends ChangeNotifier {
   /// mobile field from `res.partner`, so with HR installed this is where the
   /// number lives; on 17/18 it is mirrored alongside `res.partner.mobile`.
   bool _hasUserMobilePhoneField = false;
+  /// Whether `res.users` has an `employee_id` field on this server.
   bool _hasEmployeeIdField = false;
+  /// Whether `res.users` exposes all of the employee's `private_*` address fields.
   bool _hasPrivateAddressFields = false;
 
   /// Whether `res.users.job_title` itself is writable. True on Odoo 17/18.
@@ -304,6 +337,7 @@ class ProfileProvider extends ChangeNotifier {
     unawaited(_clearHrFieldsCache());
   }
 
+  /// Names of the employee private-address fields on `res.users`.
   static const List<String> _privateAddressFieldNames = [
     'private_street',
     'private_street2',
@@ -313,6 +347,7 @@ class ProfileProvider extends ChangeNotifier {
     'private_country_id',
   ];
 
+  /// Returns the HR field probe results as a map suitable for persisting.
   Map<String, bool> _hrFieldsSnapshot() => {
         'hasJobTitleField': _hasJobTitleField,
         'hasWorkPhoneField': _hasWorkPhoneField,
@@ -322,6 +357,7 @@ class ProfileProvider extends ChangeNotifier {
         'jobTitleWritableViaUsers': _jobTitleWritableViaUsers,
       };
 
+  /// Restores the HR field probe results from a map created by [_hrFieldsSnapshot].
   void _applyHrFieldsSnapshot(Map<String, dynamic> map) {
     _hasJobTitleField = map['hasJobTitleField'] == true;
     _hasWorkPhoneField = map['hasWorkPhoneField'] == true;
@@ -346,6 +382,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Persists the HR field probe results; failures are ignored.
   Future<void> _saveHrFieldsCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -354,6 +391,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Deletes the persisted HR field probe results; failures are ignored.
   Future<void> _clearHrFieldsCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -373,11 +411,11 @@ class ProfileProvider extends ChangeNotifier {
     if (_hrFieldsResolved) return;
 
     if (await _loadHrFieldsCache()) {
-      /// Cached from an earlier session against this same account. Still
-      /// worth refreshing in case HR was installed/uninstalled since, but
-      /// that must not block callers on a network round-trip they don't
-      /// need -- the cached values already let the profile screen work
-      /// correctly, offline included.
+      // Cached from an earlier session against this same account. Still
+      // worth refreshing in case HR was installed/uninstalled since, but
+      // that must not block callers on a network round-trip they don't
+      // need -- the cached values already let the profile screen work
+      // correctly, offline included.
       unawaited(_probeHrFields());
       return;
     }
@@ -385,12 +423,15 @@ class ProfileProvider extends ChangeNotifier {
     await _probeHrFields();
   }
 
+  /// Asks the server (via `fields_get` on `res.users`) which HR fields exist and whether `job_title` is writable, then caches the result.
+  ///
+  /// On failure nothing is marked resolved, so the probe is retried on the next fetch.
   Future<void> _probeHrFields() async {
     try {
-      /// One `fields_get` call covers existence AND writability (via the
-      /// `readonly` attribute) in a single round-trip, and -- critically --
-      /// needs no `ir.model.access` grant on the model being introspected,
-      /// unlike `ir.model.fields`.
+      // One `fields_get` call covers existence AND writability (via the
+      // `readonly` attribute) in a single round-trip, and -- critically --
+      // needs no `ir.model.access` grant on the model being introspected,
+      // unlike `ir.model.fields`.
       final fieldsInfo = await OdooSessionManager.callKwWithCompany({
         'model': 'res.users',
         'method': 'fields_get',
@@ -427,26 +468,31 @@ class ProfileProvider extends ChangeNotifier {
       _hrFieldsResolved = true;
       await _saveHrFieldsCache();
     } catch (_) {
-      /// Leave unresolved so the next fetch retries the probe instead of
-      /// permanently assuming HR isn't installed.
+      // Leave unresolved so the next fetch retries the probe instead of
+      // permanently assuming HR isn't installed.
     }
   }
 
+  /// Adapts partner [normalized] updates to the connected server's schema.
+  ///
+  /// The internal `mobile` key is renamed to the field the server actually has,
+  /// or dropped when the server has none (Odoo 19). Probe failures are not
+  /// swallowed, so the write fails and gets queued instead of losing the value.
   Future<Map<String, dynamic>> _preparePartnerUpdatesForServer(
     Map<String, dynamic> normalized,
   ) async {
-    /// Map our internal 'mobile' to whichever field server supports
+    // Map our internal 'mobile' to whichever field server supports
     if (!normalized.containsKey('mobile')) return normalized;
 
-    /// Deliberately NOT swallowing a probe failure here: if we can't tell
-    /// whether the field exists, the write must fail loudly and be queued
-    /// for retry rather than silently going out without the user's mobile
-    /// number.
+    // Deliberately NOT swallowing a probe failure here: if we can't tell
+    // whether the field exists, the write must fail loudly and be queued
+    // for retry rather than silently going out without the user's mobile
+    // number.
     final fieldName = await _resolvePartnerMobileFieldName();
 
     if (fieldName == null) {
-      /// Confirmed absent (Odoo 19). Drop it rather than merging the number
-      /// into `phone`, and leave `phone` intact so its own edit still saves.
+      // Confirmed absent (Odoo 19). Drop it rather than merging the number
+      // into `phone`, and leave `phone` intact so its own edit still saves.
       final copy = Map<String, dynamic>.from(normalized);
       copy.remove('mobile');
       return copy;
@@ -485,10 +531,10 @@ class ProfileProvider extends ChangeNotifier {
         throw Exception('Partner ID not found');
       }
 
-      /// Ensure keys are normalized before any processing
+      // Ensure keys are normalized before any processing
       final normalized = _normalizePartnerUpdates(updates);
 
-      /// Offline-first: if no internet, queue changes and apply locally
+      // Offline-first: if no internet, queue changes and apply locally
       if (!_hasInternet) {
         _mergeInto(_pendingPartnerUpdates, normalized);
         await _savePendingUpdates();
@@ -513,12 +559,12 @@ class ProfileProvider extends ChangeNotifier {
       await fetchUserProfile(forceRefresh: true);
     } catch (e) {
       if (!_isConnectivityError(e)) {
-        /// The server actively rejected this write -- surface it instead
-        /// of silently queuing it and pretending it succeeded.
+        // The server actively rejected this write -- surface it instead
+        // of silently queuing it and pretending it succeeded.
         _error = 'Failed to update profile: $e';
         rethrow;
       }
-      /// Queue on connectivity failure and update local cache for smooth UX
+      // Queue on connectivity failure and update local cache for smooth UX
       final normalized = _normalizePartnerUpdates(updates);
       _mergeInto(_pendingPartnerUpdates, normalized);
       await _savePendingUpdates();
@@ -526,6 +572,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Starts connectivity tracking, loads the cached profile and pending edits, then fetches the profile and country list.
   Future<void> initialize() async {
     _startConnectivityListener();
     await loadCachedUser();
@@ -534,6 +581,7 @@ class ProfileProvider extends ChangeNotifier {
     await loadCountries();
   }
 
+  /// Tracks connectivity changes and replays queued edits when the connection returns; also performs an initial check.
   void _startConnectivityListener() {
     _connectivitySub = Connectivity().onConnectivityChanged.listen((
       results,
@@ -546,7 +594,7 @@ class ProfileProvider extends ChangeNotifier {
       }
     });
 
-    /// Initial check
+    // Initial check
     _checkInternet().then((hasNet) {
       _hasInternet = hasNet;
       notifyListeners();
@@ -563,6 +611,7 @@ class ProfileProvider extends ChangeNotifier {
   Future<bool> _checkInternet() =>
       ConnectivityService.instance.hasInternetAccess();
 
+  /// Loads the profile and avatar saved on disk so the screen can render immediately, even offline.
   Future<void> loadCachedUser() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -592,13 +641,20 @@ class ProfileProvider extends ChangeNotifier {
     return (s.isEmpty || s == 'false') ? null : s;
   }
 
+  /// Fetches the current user's profile from Odoo and caches it.
+  ///
+  /// Reads `res.users`, then merges contact fields from `res.partner` and, where
+  /// available, the employee's job title, work phone, work mobile and private
+  /// address. If reading the optional HR fields is denied, retries with core
+  /// fields only. A loading state is shown only when nothing is cached yet. Results
+  /// of a call that was superseded by an account switch are discarded.
   Future<void> fetchUserProfile({bool forceRefresh = false}) async {
-    /// Captured now so this call can tell, once its RPCs finally resolve,
-    /// whether it's still fetching for the account that's actually active.
+    // Captured now so this call can tell, once its RPCs finally resolve,
+    // whether it's still fetching for the account that's actually active.
     final myGeneration = _sessionGeneration;
 
-    /// Only show loading state if we have no cached data
-    /// This allows silent background refresh when data exists
+    // Only show loading state if we have no cached data
+    // This allows silent background refresh when data exists
     if (_userData == null) {
       _isLoading = true;
     }
@@ -617,19 +673,19 @@ class ProfileProvider extends ChangeNotifier {
       }
 
 
-      /// Detect HR's res.users.job_title/work_phone/private_* before the
-      /// read so they can be requested by name -- an unconditional read
-      /// would throw an invalid-field error on installs without the HR
-      /// module.
+      // Detect HR's res.users.job_title/work_phone/private_* before the
+      // read so they can be requested by name -- an unconditional read
+      // would throw an invalid-field error on installs without the HR
+      // module.
       await _resolveHrFields();
       await _resolveServerVersion();
 
-      /// Read basic user fields from res.users (exclude unsupported fields like 'mobile')
+      // Read basic user fields from res.users (exclude unsupported fields like 'mobile')
       const coreFields = [
         'name',
         'login',
         'email',
-        /// phone/mobile live on res.partner; we will fetch them from partner below
+        // phone/mobile live on res.partner; we will fetch them from partner below
         'website',
         'function',
         'image_1920',
@@ -656,21 +712,21 @@ class ProfileProvider extends ChangeNotifier {
           'kwargs': {},
         });
       } catch (e) {
-        /// `fields_get` (in `_probeHrFields`) only confirms these fields
-        /// EXIST on `res.users` -- it says nothing about whether THIS
-        /// user can actually read their values. `job_title`/`work_phone`/
-        /// `private_*` are related fields backed by `hr.employee`, and
-        /// reading a related field still enforces the TARGET model's own
-        /// field-level ACL (unlike writing through it, which cascades via
-        /// the inverse and bypasses that ACL by design -- see
-        /// `canWriteEmployeeJobTitle`'s comment). So a plain employee
-        /// without HR Officer rights can hit an AccessError here even
-        /// though every flag below correctly says the field is present.
-        /// Retry once with just the guaranteed-safe core fields instead
-        /// of failing the whole profile over one field this account
-        /// can't see, and remember not to request the optional ones again
-        /// for this account (both in memory and on disk) so this doesn't
-        /// cost a failed round-trip on every future fetch.
+        // `fields_get` (in `_probeHrFields`) only confirms these fields
+        // EXIST on `res.users` -- it says nothing about whether THIS
+        // user can actually read their values. `job_title`/`work_phone`/
+        // `private_*` are related fields backed by `hr.employee`, and
+        // reading a related field still enforces the TARGET model's own
+        // field-level ACL (unlike writing through it, which cascades via
+        // the inverse and bypasses that ACL by design -- see
+        // `canWriteEmployeeJobTitle`'s comment). So a plain employee
+        // without HR Officer rights can hit an AccessError here even
+        // though every flag below correctly says the field is present.
+        // Retry once with just the guaranteed-safe core fields instead
+        // of failing the whole profile over one field this account
+        // can't see, and remember not to request the optional ones again
+        // for this account (both in memory and on disk) so this doesn't
+        // cost a failed round-trip on every future fetch.
         if (_hasJobTitleField ||
             _hasWorkPhoneField ||
             _hasEmployeeIdField ||
@@ -700,19 +756,19 @@ class ProfileProvider extends ChangeNotifier {
       if (res is List && res.isNotEmpty) {
         final data = res.first as Map<String, dynamic>;
 
-        /// Prefer the HR employee's job_title (what the Employees app
-        /// actually shows) over the generic Contacts function, but only
-        /// when it has a real value -- otherwise keep the Contacts value
-        /// so a never-set employee field doesn't blank out an existing
-        /// Contact value.
+        // Prefer the HR employee's job_title (what the Employees app
+        // actually shows) over the generic Contacts function, but only
+        // when it has a real value -- otherwise keep the Contacts value
+        // so a never-set employee field doesn't blank out an existing
+        // Contact value.
         final jobTitle = _val(data['job_title']);
         if (jobTitle != null) data['function'] = jobTitle;
 
-        /// If partner is linked, fetch phone/mobile from res.partner and merge for UI compatibility
+        // If partner is linked, fetch phone/mobile from res.partner and merge for UI compatibility
         final partner = data['partner_id'];
         if (partner != null && partner is List && partner.isNotEmpty) {
           try {
-            /// Determine which mobile field exists to avoid invalid field errors
+            // Determine which mobile field exists to avoid invalid field errors
             final mobileFieldName = await _getPartnerMobileFieldName();
             final fields = <String>[
               'phone',
@@ -737,9 +793,9 @@ class ProfileProvider extends ChangeNotifier {
 
             if (partnerRes is List && partnerRes.isNotEmpty) {
               final partnerData = partnerRes.first as Map<String, dynamic>;
-              /// Merge phone/mobile (and a few address fields if needed by UI)
+              // Merge phone/mobile (and a few address fields if needed by UI)
               data['phone'] = partnerData['phone'];
-              /// Derive unified 'mobile' for UI using whichever field exists
+              // Derive unified 'mobile' for UI using whichever field exists
               String? mobileValue;
               if (mobileFieldName != null) {
                 final mv = partnerData[mobileFieldName];
@@ -747,7 +803,7 @@ class ProfileProvider extends ChangeNotifier {
                   mobileValue = mv.toString();
                 }
               }
-              /// If server has no mobile field, keep empty so UI treats it as separate and editable
+              // If server has no mobile field, keep empty so UI treats it as separate and editable
               data['mobile'] = mobileValue ?? '';
               data['street'] = partnerData['street'];
               data['street2'] = partnerData['street2'];
@@ -763,9 +819,9 @@ class ProfileProvider extends ChangeNotifier {
         final workPhone = _val(data['work_phone']);
         if (workPhone != null) data['phone'] = workPhone;
 
-        /// The Employee's Work Mobile wins where it has a value, and is the
-        /// only source at all on servers whose `res.partner` has no mobile
-        /// field (Odoo 19+).
+        // The Employee's Work Mobile wins where it has a value, and is the
+        // only source at all on servers whose `res.partner` has no mobile
+        // field (Odoo 19+).
         final workMobile = _val(data['mobile_phone']);
         if (workMobile != null) {
           data['mobile'] = workMobile;
@@ -773,14 +829,14 @@ class ProfileProvider extends ChangeNotifier {
           data['mobile'] ??= '';
         }
 
-        /// Same preference as job_title/work_phone: show the Employee's
-        /// private address (what the Private Information tab displays)
-        /// over the Contact's address, but only where it actually has a
-        /// value, so an employee with no private address set doesn't lose
-        /// the Contact's address in the UI. Read straight off `res.users`
-        /// (already fetched above) -- no separate `hr.employee` call, and
-        /// therefore no dependency on `hr.employee` access rights a plain
-        /// field-service account doesn't have.
+        // Same preference as job_title/work_phone: show the Employee's
+        // private address (what the Private Information tab displays)
+        // over the Contact's address, but only where it actually has a
+        // value, so an employee with no private address set doesn't lose
+        // the Contact's address in the UI. Read straight off `res.users`
+        // (already fetched above) -- no separate `hr.employee` call, and
+        // therefore no dependency on `hr.employee` access rights a plain
+        // field-service account doesn't have.
         if (_hasPrivateAddressFields) {
           final privateStreet = _val(data['private_street']);
           if (privateStreet != null) data['street'] = privateStreet;
@@ -800,18 +856,18 @@ class ProfileProvider extends ChangeNotifier {
           }
         }
 
-        /// The active account may have changed (a "Switch Accounts" or
-        /// logout called `resetState()`, bumping the generation) while the
-        /// `res.users`/`res.partner` round-trips above were still in
-        /// flight. A fresh `fetchUserProfile()` for the new account can
-        /// easily start and finish before this older, slower call does --
-        /// there is nothing that cancels it. Without this check, its
-        /// result would silently overwrite the correct new profile (in
-        /// memory AND in the on-disk `user_profile` cache) with the
-        /// outgoing account's name/avatar/email right after the switch
-        /// had already completed correctly -- exactly the "everything
-        /// else updates but the profile doesn't" symptom this guards
-        /// against.
+        // The active account may have changed (a "Switch Accounts" or
+        // logout called `resetState()`, bumping the generation) while the
+        // `res.users`/`res.partner` round-trips above were still in
+        // flight. A fresh `fetchUserProfile()` for the new account can
+        // easily start and finish before this older, slower call does --
+        // there is nothing that cancels it. Without this check, its
+        // result would silently overwrite the correct new profile (in
+        // memory AND in the on-disk `user_profile` cache) with the
+        // outgoing account's name/avatar/email right after the switch
+        // had already completed correctly -- exactly the "everything
+        // else updates but the profile doesn't" symptom this guards
+        // against.
         if (myGeneration != _sessionGeneration) return;
 
         _userData = data;
@@ -838,6 +894,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the country list into [countries], updating [isLoadingCountries]; errors are ignored.
   Future<void> loadCountries() async {
     _isLoadingCountries = true;
     notifyListeners();
@@ -851,6 +908,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Fetches `id`, `name` and `code` of all countries, ordered by name.
   Future<List<Map<String, dynamic>>> fetchCountries() async {
     try {
       final result = await OdooSessionManager.callKwWithCompany({
@@ -868,6 +926,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Loads the states of [countryId] into [states], updating [isLoadingStates]; errors are ignored.
   Future<void> loadStates(int countryId) async {
     _isLoadingStates = true;
     notifyListeners();
@@ -881,6 +940,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Fetches `id`, `name` and `code` of the states of [countryId], ordered by name.
   Future<List<Map<String, dynamic>>> fetchStates(int countryId) async {
     try {
       final result = await OdooSessionManager.callKwWithCompany({
@@ -902,16 +962,21 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Saves a new profile picture ([base64Image]) on the user.
+  ///
+  /// The local avatar is updated immediately. While offline (or after a
+  /// connectivity failure) the change is queued for later; other errors are
+  /// rethrown.
   Future<void> updateProfileImage(String base64Image) async {
     try {
       final session = await OdooSessionManager.getCurrentSession();
       if (session == null || session.userId == null) return;
 
-      /// Offline-first: queue and apply locally
+      // Offline-first: queue and apply locally
       if (!_hasInternet) {
         _pendingUserUpdates['image_1920'] = base64Image;
         await _savePendingUpdates();
-        /// Apply locally for instant UI
+        // Apply locally for instant UI
         try {
           _userAvatar = base64Decode(base64Image);
         } catch (_) {}
@@ -933,14 +998,14 @@ class ProfileProvider extends ChangeNotifier {
         'kwargs': {},
       });
 
-      /// Apply the new photo to local state the instant the write
-      /// succeeds — the same optimistic update already done for the
-      /// offline and error-fallback paths below. Previously this success
-      /// path relied entirely on the fetchUserProfile() re-read to show
-      /// the new photo, so a slow or hiccuping refetch right after a
-      /// perfectly successful write (or a "read" response that omits/
-      /// empties image_1920) meant the write had gone through on the
-      /// server but the screen kept showing the old photo.
+      // Apply the new photo to local state the instant the write
+      // succeeds — the same optimistic update already done for the
+      // offline and error-fallback paths below. Previously this success
+      // path relied entirely on the fetchUserProfile() re-read to show
+      // the new photo, so a slow or hiccuping refetch right after a
+      // perfectly successful write (or a "read" response that omits/
+      // empties image_1920) meant the write had gone through on the
+      // server but the screen kept showing the old photo.
       try {
         _userAvatar = base64Decode(base64Image);
       } catch (_) {}
@@ -954,7 +1019,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update profile photo: $e';
         rethrow;
       }
-      /// Queue on connectivity failure too
+      // Queue on connectivity failure too
       _pendingUserUpdates['image_1920'] = base64Image;
       await _savePendingUpdates();
       try {
@@ -968,6 +1033,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Writes a single [field] of the user's `res.partner` and refreshes the profile; errors are rethrown.
   Future<void> updateProfileField(String field, dynamic value) async {
     try {
       if (_userData == null) return;
@@ -1016,6 +1082,11 @@ class ProfileProvider extends ChangeNotifier {
     return out;
   }
 
+  /// Saves the address in [addressData] on the user's partner.
+  ///
+  /// When the employee private-address fields exist, the address is also mirrored
+  /// through `res.users`. Offline or on connectivity failure the edit is queued and
+  /// applied locally; other errors are rethrown.
   Future<void> updateAddressFields(Map<String, dynamic> addressData) async {
     try {
       if (_userData == null) return;
@@ -1025,22 +1096,22 @@ class ProfileProvider extends ChangeNotifier {
         throw Exception('Partner ID not found');
       }
 
-      /// The Employee's "Private Information" tab reads a wholly separate
-      /// `private_*` set of fields. Mirrored through `res.users`, NEVER
-      /// `hr.employee` directly: a plain field-service employee has no
-      /// model-level access to `hr.employee` at all (confirmed against
-      /// Odoo's own `hr/security/ir.model.access.csv`), only to `res.users`'s
-      /// own related fields -- whose write-back cascades into `hr.employee`
-      /// via Odoo's related-field inverse, which bypasses that model-level
-      /// ACL by design (the standard mechanism Odoo itself relies on for
-      /// self-service edits of otherwise-restricted employee data). Gated
-      /// purely on field existence, not on having a linked employee: if
-      /// there is none, the inverse is simply a no-op server-side, not an
-      /// error.
+      // The Employee's "Private Information" tab reads a wholly separate
+      // `private_*` set of fields. Mirrored through `res.users`, NEVER
+      // `hr.employee` directly: a plain field-service employee has no
+      // model-level access to `hr.employee` at all (confirmed against
+      // Odoo's own `hr/security/ir.model.access.csv`), only to `res.users`'s
+      // own related fields -- whose write-back cascades into `hr.employee`
+      // via Odoo's related-field inverse, which bypasses that model-level
+      // ACL by design (the standard mechanism Odoo itself relies on for
+      // self-service edits of otherwise-restricted employee data). Gated
+      // purely on field existence, not on having a linked employee: if
+      // there is none, the inverse is simply a no-op server-side, not an
+      // error.
       final userAddressUpdates =
           _hasPrivateAddressFields ? _toPrivateAddressUpdates(addressData) : null;
 
-      /// Offline-first: queue and apply locally if no internet
+      // Offline-first: queue and apply locally if no internet
       if (!_hasInternet) {
         _mergeInto(_pendingPartnerUpdates, addressData);
         if (userAddressUpdates != null) {
@@ -1082,7 +1153,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update address: $e';
         rethrow;
       }
-      /// Queue on connectivity failure and update local cache
+      // Queue on connectivity failure and update local cache
       _mergeInto(_pendingPartnerUpdates, addressData);
       if (_hasPrivateAddressFields) {
         _mergeInto(_pendingUserUpdates, _toPrivateAddressUpdates(addressData));
@@ -1125,7 +1196,7 @@ class ProfileProvider extends ChangeNotifier {
 
       await fetchUserProfile(forceRefresh: true);
     } catch (_) {
-      /// Most commonly an AccessError for a non-HR-officer account.
+      // Most commonly an AccessError for a non-HR-officer account.
     }
   }
 
@@ -1160,7 +1231,7 @@ class ProfileProvider extends ChangeNotifier {
         _error = 'Failed to update profile: $e';
         rethrow;
       }
-      /// Queue on connectivity failure and update local cache for smooth UX
+      // Queue on connectivity failure and update local cache for smooth UX
       _mergeInto(_pendingUserUpdates, updates);
       await _savePendingUpdates();
       await _applyLocalUserUpdates(updates);
@@ -1267,21 +1338,25 @@ class ProfileProvider extends ChangeNotifier {
     return parts.isNotEmpty ? parts.join(', ') : 'No address set';
   }
 
+  /// Empties the state list (e.g. when the country selection is cleared).
   void clearStates() {
     _states = [];
     notifyListeners();
   }
 
+  /// Clears all locally stored preferences.
   Future<void> logout() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
+      await SecureStorageService.instance.deleteSessionId();
     } catch (e) {
       _error = 'Logout failed: $e';
       rethrow;
     }
   }
 
+  /// Cancels the connectivity subscription.
   @override
   void dispose() {
     _connectivitySub?.cancel();
@@ -1290,8 +1365,8 @@ class ProfileProvider extends ChangeNotifier {
 
   /// Reset provider state to initial values (called when cache is cleared)
   void resetState() {
-    /// Invalidates any `fetchUserProfile()` call still in flight for the
-    /// outgoing account -- see the generation check in that method.
+    // Invalidates any `fetchUserProfile()` call still in flight for the
+    // outgoing account -- see the generation check in that method.
     _sessionGeneration++;
     _isLoading = true;
     _userData = null;
@@ -1302,19 +1377,19 @@ class ProfileProvider extends ChangeNotifier {
     _states = [];
     _isLoadingCountries = false;
     _isLoadingStates = false;
-    /// Queued offline edits belong to the account that made them. Left in
-    /// place, the next connectivity change replayed them as res.users /
-    /// res.partner writes against whichever account was active by then —
-    /// i.e. edits made in one database landing on another database's user.
+    // Queued offline edits belong to the account that made them. Left in
+    // place, the next connectivity change replayed them as res.users /
+    // res.partner writes against whichever account was active by then —
+    // i.e. edits made in one database landing on another database's user.
     _pendingUserUpdates.clear();
     _pendingPartnerUpdates.clear();
-    /// Whether `res.partner.mobile` exists is a per-server fact (it's gone
-    /// in Odoo 19), so it must be re-probed for the incoming account.
+    // Whether `res.partner.mobile` exists is a per-server fact (it's gone
+    // in Odoo 19), so it must be re-probed for the incoming account.
     resetMobileFieldDetection();
-    /// Same reasoning for HR's job_title/work_phone -- HR may be installed
-    /// on one account's database and not another's.
+    // Same reasoning for HR's job_title/work_phone -- HR may be installed
+    // on one account's database and not another's.
     resetHrFieldDetection();
-    /// The incoming account may be on a different Odoo version entirely.
+    // The incoming account may be on a different Odoo version entirely.
     _serverMajorVersion = null;
     notifyListeners();
   }
@@ -1323,9 +1398,10 @@ class ProfileProvider extends ChangeNotifier {
   bool get hasPendingUpdates =>
       _pendingUserUpdates.isNotEmpty || _pendingPartnerUpdates.isNotEmpty;
 
+  /// Manually triggers replay of queued offline edits.
   Future<void> processPendingUpdates() => _processPendingUpdates();
 
-  /// ---------- Offline helpers ----------
+  // ---------- Offline helpers ----------
 
   /// True only for genuine connectivity failures -- a dropped connection,
   /// DNS failure, or timeout mid-request. Used to decide whether a failed
@@ -1355,12 +1431,14 @@ class ProfileProvider extends ChangeNotifier {
         s.contains('connection reset');
   }
 
+  /// Copies all entries of [src] into [target], overwriting existing keys.
   void _mergeInto(Map<String, dynamic> target, Map<String, dynamic> src) {
     for (final e in src.entries) {
       target[e.key] = e.value;
     }
   }
 
+  /// Restores queued offline edits from disk; failures are ignored.
   Future<void> _loadPendingUpdates() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1376,6 +1454,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Persists the queued offline edits to disk; failures are ignored.
   Future<void> _savePendingUpdates() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1391,6 +1470,9 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Sends queued `res.users` and `res.partner` edits to the server, clears them on success and refreshes the profile.
+  ///
+  /// On any failure the edits stay queued for the next attempt.
   Future<void> _processPendingUpdates() async {
     if (_pendingUserUpdates.isEmpty && _pendingPartnerUpdates.isEmpty) return;
     try {
@@ -1410,11 +1492,11 @@ class ProfileProvider extends ChangeNotifier {
         _pendingUserUpdates.clear();
       }
 
-      /// Apply partner pending
+      // Apply partner pending
       if (_userData != null && _pendingPartnerUpdates.isNotEmpty) {
         final partnerId = _userData!['partner_id'];
         if (partnerId is List && partnerId.isNotEmpty) {
-          /// Normalize any legacy keys before sending
+          // Normalize any legacy keys before sending
           final normalized = _normalizePartnerUpdates(_pendingPartnerUpdates);
           final toSend = await _preparePartnerUpdatesForServer(normalized);
           if (toSend.isNotEmpty) {
@@ -1439,6 +1521,7 @@ class ProfileProvider extends ChangeNotifier {
     }
   }
 
+  /// Applies [updates] to the in-memory profile and the disk cache so the UI reflects an edit that is only queued.
   Future<void> _applyLocalUserUpdates(Map<String, dynamic> updates) async {
     try {
       if (_userData == null) return;

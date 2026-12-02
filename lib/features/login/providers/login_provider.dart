@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../core/utils/server_url_utils.dart';
@@ -11,59 +10,93 @@ import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/session_service.dart';
 import '../../../core/services/database_expiry_service.dart';
 
+/// Outcome of [LoginProvider.login], used by the UI to pick the feedback or next screen.
 enum LoginResult {
+  /// Signed in and the account may use the app.
   success,
+  /// The account has two-factor authentication enabled; the TOTP step must follow.
   twoFactorRequired,
+  /// The form is incomplete, or the server rejected the username / password or database.
   invalidCredentials,
+  /// The server could not be reached (offline, refused, timed out).
   networkError,
+  /// Credentials were valid but the user may not use the app (portal user or missing Field Service rights).
   accessDenied,
+  /// The database is expired and cannot be used.
   databaseExpired,
 }
 
+/// View-model of the login flow (server setup, credentials and account storage).
+///
+/// Owns the form controllers, loads remembered servers and databases from local
+/// storage, fetches the database list of a server, performs the password login and
+/// exposes loading / error state to the screens. Errors are reported as readable
+/// messages in [errorMessage] rather than thrown.
 class LoginProvider with ChangeNotifier {
+  /// Key of the form currently bound to this provider, used for validation.
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+  /// True once the server answered with a non-empty database list, i.e. the URL looks valid.
   bool urlCheck = false;
+  /// Disables the input fields while a login request is running.
   bool disableFields = false;
+  /// Name of the selected database, or null when none is selected.
   String? database;
+  /// Latest user-facing error, or null when there is none.
   String? errorMessage;
+  /// True while a login request is running.
   bool isLoading = false;
+  /// True while the database list is being fetched from the server.
   bool isLoadingDatabases = false;
+  /// Database names offered in the database dropdown.
   List<String> dropdownItems = [];
+  /// Client created from a session established outside the password flow (the two-factor path).
   OdooClient? client;
+  /// Whether the password field hides its text.
   bool obscurePassword = true;
+  /// Known server URLs (full, with protocol), most relevant first.
   List<String> _previousUrls = [];
+  /// Server URLs offered as autocomplete suggestions.
   List<String> get previousUrls => _previousUrls;
   final Map<String, String> _serverDatabaseMap =
   {}; /// Maps server URL to last used database
+  /// Set in [dispose] so late async completions do not notify listeners.
   bool _disposed = false;
+  /// Protocol (`http://` or `https://`) applied to URLs typed without one.
   String _selectedProtocol = 'https://';
+  /// Protocol currently selected for the server URL.
   String get selectedProtocol => _selectedProtocol;
+  /// Set once the saved servers and database mappings have been loaded.
   bool _isInitialized = false;
+  /// Whether the saved servers and database mappings have finished loading.
   bool get isInitialized => _isInitialized;
 
+  /// Controller of the server address field; holds the host without protocol.
   final TextEditingController urlController = TextEditingController();
+  /// Controller of the email / login field.
   final TextEditingController emailController = TextEditingController();
+  /// Controller of the password field.
   final TextEditingController passwordController = TextEditingController();
 
+  /// Creates the provider and starts loading remembered servers and databases in the background.
   LoginProvider() {
     _loadSavedCredentials();
   }
 
   /// Try to find a saved database for the current URL, handling protocol differences
   String? _resolveSavedDatabaseForUrl(String fullUrl) {
-    /// Exact match first
+    // Exact match first
     if (_serverDatabaseMap.containsKey(fullUrl)) {
       return _serverDatabaseMap[fullUrl];
     }
 
-    /// Try alternate protocol (http <-> https)
+    // Try alternate protocol (http <-> https)
     String alt;
     if (fullUrl.startsWith('https://')) {
       alt = 'http://${fullUrl.substring(8)}';
     } else if (fullUrl.startsWith('http://')) {
       alt = 'https://${fullUrl.substring(7)}';
     } else {
-      /// If somehow no protocol, check both
+      // If somehow no protocol, check both
       alt = 'https://$fullUrl';
       if (_serverDatabaseMap.containsKey(alt)) return _serverDatabaseMap[alt];
       alt = 'http://$fullUrl';
@@ -74,7 +107,7 @@ class LoginProvider with ChangeNotifier {
       return _serverDatabaseMap[alt];
     }
 
-    /// Normalize trailing slash differences
+    // Normalize trailing slash differences
     String stripSlash(String u) => u.endsWith('/') ? u.substring(0, u.length - 1) : u;
     final noSlash = stripSlash(fullUrl);
     if (_serverDatabaseMap.containsKey(noSlash)) {
@@ -87,6 +120,7 @@ class LoginProvider with ChangeNotifier {
     return null;
   }
 
+  /// Marks the provider as disposed and releases the text controllers.
   @override
   void dispose() {
     _disposed = true;
@@ -96,17 +130,20 @@ class LoginProvider with ChangeNotifier {
     super.dispose();
   }
 
+  /// Notifies listeners unless the provider was already disposed (safe for async callbacks).
   void _safeNotifyListeners() {
     if (!_disposed) {
       notifyListeners();
     }
   }
 
+  /// Shows or hides the password text.
   void togglePasswordVisibility() {
     obscurePassword = !obscurePassword;
     notifyListeners();
   }
 
+  /// Sets the protocol (`http://` or `https://`) used for the server URL.
   void setProtocol(String protocol) {
     _selectedProtocol = protocol;
     notifyListeners();
@@ -118,9 +155,9 @@ class LoginProvider with ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       if (fullUrl.isEmpty) return;
       List<String> urls = prefs.getStringList('previous_server_urls') ?? [];
-      /// Normalize trailing slash
+      // Normalize trailing slash
       String u = fullUrl.endsWith('/') ? fullUrl.substring(0, fullUrl.length - 1) : fullUrl;
-      /// Move to front if already exists
+      // Move to front if already exists
       urls.removeWhere((e) => e == u);
       urls.insert(0, u);
       if (urls.length > 10) {
@@ -132,21 +169,30 @@ class LoginProvider with ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Loads remembered servers and their databases from local storage.
+  ///
+  /// Builds [previousUrls] from the last used server, the current session, stored
+  /// accounts and the saved history (de-duplicated, normalized). Reads server to
+  /// database mappings from the consolidated JSON map, the legacy per-server keys and
+  /// the last used pair. If the URL field is empty it is prefilled with the first
+  /// server and its database list is fetched. Failures are swallowed; the provider
+  /// is marked initialized either way.
   Future<void> _loadSavedCredentials() async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      /// 1) Start with any explicitly saved history from previous logins
+      // 1) Start with any explicitly saved history from previous logins
       final historyUrls = prefs.getStringList('previous_server_urls') ?? [];
 
-      /// We'll maintain insertion order and uniqueness
+      // We'll maintain insertion order and uniqueness
       final Set<String> orderedUnique = <String>{};
 
-      /// Helper to add if non-empty and normalized
+      // Helper to add if non-empty and normalized
+      /// Trims [url], adds the selected protocol if it has none and removes a trailing slash.
       String _normalize(String url) {
         String u = url.trim();
         if (u.isEmpty) return u;
-        /// Ensure protocol prefix for consistency in display/saving
+        // Ensure protocol prefix for consistency in display/saving
         if (!u.startsWith('http://') && !u.startsWith('https://')) {
           u = '$_selectedProtocol$u';
         }
@@ -154,6 +200,7 @@ class LoginProvider with ChangeNotifier {
         return u;
       }
 
+      /// Adds the normalized [url] to the ordered, de-duplicated set of known servers.
       void addUrl(String? url) {
         if (url == null) return;
         final normalized = _normalize(url);
@@ -161,7 +208,7 @@ class LoginProvider with ChangeNotifier {
         orderedUnique.add(normalized);
       }
 
-      /// 2) Last used server info (persists across logout) - prefer to show first
+      // 2) Last used server info (persists across logout) - prefer to show first
       try {
         final lastFromPrefs = prefs.getString('lastServerUrl');
         // If missing in prefs directly, also try through manager API
@@ -173,13 +220,13 @@ class LoginProvider with ChangeNotifier {
         }
       } catch (_) {}
 
-      /// 3) Add current session server (if any)
+      // 3) Add current session server (if any)
       try {
         final current = await OdooSessionManager.getCurrentSession();
         addUrl(current?.serverUrl);
       } catch (_) {}
 
-      /// 4) Add any stored account URLs from SessionService (initialized in AppEntry)
+      // 4) Add any stored account URLs from SessionService (initialized in AppEntry)
       try {
         final accounts = SessionService.instance.storedAccounts;
         for (final acc in accounts) {
@@ -189,15 +236,15 @@ class LoginProvider with ChangeNotifier {
         }
       } catch (_) {}
 
-      /// 5) Finally, append historyUrls (keeps their order, deduped by set)
+      // 5) Finally, append historyUrls (keeps their order, deduped by set)
       for (final u in historyUrls) {
         addUrl(u);
       }
 
       _previousUrls = orderedUnique.toList();
 
-      /// Load server-database mappings
-      /// 4.a) Preferred: consolidated JSON map
+      // Load server-database mappings
+      // 4.a) Preferred: consolidated JSON map
       try {
         final rawMap = prefs.getString('server_db_map');
         if (rawMap != null && rawMap.isNotEmpty) {
@@ -212,7 +259,7 @@ class LoginProvider with ChangeNotifier {
         }
       } catch (_) {}
 
-      /// 4.b) Backward-compat: scan individual keys if any
+      // 4.b) Backward-compat: scan individual keys if any
       try {
         final mappingKeys = prefs.getKeys().where(
               (key) => key.startsWith('server_db_'),
@@ -226,7 +273,7 @@ class LoginProvider with ChangeNotifier {
         }
       } catch (_) {}
 
-      /// Also seed mapping from lastServerUrl/lastDatabase if present
+      // Also seed mapping from lastServerUrl/lastDatabase if present
       final lastServer = prefs.getString('lastServerUrl');
       final lastDb = prefs.getString('lastDatabase');
       if ((lastServer != null && lastServer.isNotEmpty) &&
@@ -256,12 +303,17 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Remembers the current server URL and selected database after a successful login.
+  ///
+  /// Adds the URL to the history (max 10 entries, newest first) and stores the
+  /// server to database mapping in both the legacy per-key format and the
+  /// consolidated JSON map. Storage errors are ignored.
   Future<void> _saveCredentials() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final fullUrl = getFullUrl();
 
-      /// Save server URL to history
+      // Save server URL to history
       List<String> urls = prefs.getStringList('previous_server_urls') ?? [];
       if (fullUrl.isNotEmpty && !urls.contains(fullUrl)) {
         urls.insert(0, fullUrl);
@@ -272,13 +324,13 @@ class LoginProvider with ChangeNotifier {
         _previousUrls = urls;
       }
 
-      /// Save server-database mapping
+      // Save server-database mapping
       if (fullUrl.isNotEmpty && database != null && database!.isNotEmpty) {
-        /// Backward-compat per-key storage
+        // Backward-compat per-key storage
         await prefs.setString('server_db_$fullUrl', database!);
         _serverDatabaseMap[fullUrl] = database!;
 
-        /// Consolidated JSON map for reliable retrieval
+        // Consolidated JSON map for reliable retrieval
         try {
           final existing = prefs.getString('server_db_map');
           final Map<String, dynamic> map = existing != null && existing.isNotEmpty
@@ -292,27 +344,34 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Normalizes [url] using the selected protocol as default scheme.
   String _normalizeUrl(String url) =>
       normalizeServerUrl(url, defaultScheme: _selectedProtocol);
 
+  /// Returns the URL field as a full URL including protocol, or an empty string when the field is empty.
   String getFullUrl() {
     final url = urlController.text.trim();
     if (url.isEmpty) return '';
     return normalizeServerUrl(url, defaultScheme: _selectedProtocol);
   }
 
+  /// Returns the protocol prefix of [fullUrl], or the selected protocol when it has none.
   String extractProtocol(String fullUrl) {
     if (fullUrl.startsWith('https://')) return 'https://';
     if (fullUrl.startsWith('http://')) return 'http://';
     return _selectedProtocol;
   }
 
+  /// Returns [fullUrl] without its `http://` or `https://` prefix.
   String extractDomain(String fullUrl) {
     if (fullUrl.startsWith('https://')) return fullUrl.substring(8);
     if (fullUrl.startsWith('http://')) return fullUrl.substring(7);
     return fullUrl;
   }
 
+  /// Splits [fullUrl] into the protocol selector and the URL field text.
+  ///
+  /// Does not notify listeners.
   void setUrlFromFullUrl(String fullUrl) {
     final protocol = extractProtocol(fullUrl);
     final domain = extractDomain(fullUrl);
@@ -321,6 +380,7 @@ class LoginProvider with ChangeNotifier {
 
   }
 
+  /// Resets all fields and state to their initial values.
   void clearForm() {
     urlController.clear();
     emailController.clear();
@@ -335,6 +395,14 @@ class LoginProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fetches the list of databases from the server in the URL field.
+  ///
+  /// Posts to Odoo's `/web/database/list` endpoint (certificate validation is relaxed
+  /// for this probe). On success fills [dropdownItems], sets [urlCheck] and picks a
+  /// database: the one saved for this server, else the previous selection, else the
+  /// last used one, else the first. On failure clears the database state and sets a
+  /// message in [errorMessage] describing the likely cause (TLS, DNS, timeout,
+  /// disabled database listing, wrong protocol...).
   Future<void> fetchDatabaseList() async {
     if (urlController.text.trim().isEmpty) {
       _resetDatabaseState();
@@ -350,13 +418,13 @@ class LoginProvider with ChangeNotifier {
       return;
     }
 
-    /// Preserve the current selection while reloading
+    // Preserve the current selection while reloading
     final String? previousSelection = database;
 
     isLoadingDatabases = true;
     urlCheck = false;
     errorMessage = null;
-    /// Do not nullify the current database here; keep it until new list arrives
+    // Do not nullify the current database here; keep it until new list arrives
     dropdownItems.clear();
     _safeNotifyListeners();
 
@@ -383,7 +451,7 @@ class LoginProvider with ChangeNotifier {
       httpClient.close();
       final jsonResponse = jsonDecode(responseBody);
 
-      /// Odoo returns a JSON-RPC error object when DB listing is disabled
+      // Odoo returns a JSON-RPC error object when DB listing is disabled
       if (jsonResponse['error'] != null) {
         final serverError = jsonResponse['error']?['data']?['message']
             ?? jsonResponse['error']?['message']
@@ -417,7 +485,7 @@ class LoginProvider with ChangeNotifier {
         dropdownItems = uniqueDbList.map((e) => e.toString()).toList();
         urlCheck = true;
 
-        /// Persist the validated URL to history immediately so suggestions work before the first login
+        // Persist the validated URL to history immediately so suggestions work before the first login
         try {
           final prefs = await SharedPreferences.getInstance();
           final fullUrl = getFullUrl();
@@ -434,20 +502,20 @@ class LoginProvider with ChangeNotifier {
           }
         } catch (_) {}
 
-        /// Smart database selection logic:
-        /// 1. Check if there's a saved database for this server URL
+        // Smart database selection logic:
+        // 1. Check if there's a saved database for this server URL
         final fullUrl = getFullUrl();
         final savedDatabase = _resolveSavedDatabaseForUrl(fullUrl);
 
         if (savedDatabase != null && dropdownItems.contains(savedDatabase)) {
-          /// Auto-select the previously used database for this server
+          // Auto-select the previously used database for this server
           database = savedDatabase;
         } else if (previousSelection != null &&
             dropdownItems.contains(previousSelection)) {
-          /// Restore previous selection if still available
+          // Restore previous selection if still available
           database = previousSelection;
         } else {
-          /// 2. Fallback: check lastServerUrl/lastDatabase from prefs via manager
+          // 2. Fallback: check lastServerUrl/lastDatabase from prefs via manager
           try {
             final lastUrl = await OdooSessionManager.getLastServerUrl();
             final lastDb = await OdooSessionManager.getLastDatabase();
@@ -462,7 +530,7 @@ class LoginProvider with ChangeNotifier {
               if (a == null || b == null) return false;
               final A = normalize(a);
               final B = normalize(b);
-              /// Compare ignoring protocol
+              // Compare ignoring protocol
               String stripProto(String s) => s
                   .replaceFirst(RegExp('^https?://'), '');
               return stripProto(A) == stripProto(B);
@@ -475,7 +543,7 @@ class LoginProvider with ChangeNotifier {
             }
           } catch (_) {}
 
-          /// 3. As a final fallback, default to first database
+          // 3. As a final fallback, default to first database
           if (database == null && uniqueDbList.isNotEmpty) {
             database = uniqueDbList.first.toString();
           }
@@ -576,12 +644,14 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Clears the selected database, the dropdown items and the URL-valid flag.
   void _resetDatabaseState() {
     database = null;
     urlCheck = false;
     dropdownItems.clear();
   }
 
+  /// Maps an [OdooException] to a readable message based on keywords in its text (404, 403, 500, timeout, SSL, refused).
   String _formatOdooError(OdooException e) {
     final message = e.message.toLowerCase();
     if (message.contains('404') || message.contains('not found')) {
@@ -603,11 +673,18 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Sets the selected database and notifies listeners.
   void setDatabase(String? value) {
     database = value;
     notifyListeners();
   }
 
+  /// Signs in with the entered credentials on the selected server and database.
+  ///
+  /// Validates the form, authenticates through [OdooSessionManager], then checks the
+  /// account's access rights and stores it for account switching in parallel. A user
+  /// without access is logged out again. On success the server and database are
+  /// remembered. Failures set [errorMessage] and are mapped to a [LoginResult].
   Future<LoginResult> login(BuildContext context) async {
     if (!(formKey.currentState?.validate() ?? false)) {
       return LoginResult.invalidCredentials;
@@ -644,28 +721,28 @@ class LoginProvider with ChangeNotifier {
       if (loginSuccess == LoginStatus.success) {
         final currentSession = await OdooSessionManager.getCurrentSession();
 
-        /// Checking portal/Field Service access and caching the account's
-        /// profile (so it shows up in Switch Accounts — see the note
-        /// below) are independent of each other's results, so they're
-        /// fired together instead of one after another. If access turns
-        /// out denied, the account just got stored only to be logged out
-        /// again right below — harmless, and rare next to the time this
-        /// saves in the common (access granted) case.
+        // Checking portal/Field Service access and caching the account's
+        // profile (so it shows up in Switch Accounts — see the note
+        // below) are independent of each other's results, so they're
+        // fired together instead of one after another. If access turns
+        // out denied, the account just got stored only to be logged out
+        // again right below — harmless, and rare next to the time this
+        // saves in the common (access granted) case.
         final results = await Future.wait<Object?>([
           _checkAccessPermissions(),
 
-          /// Store account in SessionService for account switching. This
-          /// used to be an empty `if` block -- the comment said "store
-          /// account" but nothing inside it actually called
-          /// `storeAccount()`, so no login through this method (every
-          /// normal sign-in, and the re-auth-needed "switch account" path
-          /// in credentials_screen.dart) ever persisted a distinct entry
-          /// into `storedAccounts`. Whichever account this app happened
-          /// to store first (via `AppEntry`'s own separate, best-effort
-          /// side effect) was the only one that ever showed up correctly
-          /// in the Switch Accounts list; every other login just kept
-          /// re-authenticating without ever being recorded as its own
-          /// account.
+          // Store account in SessionService for account switching. This
+          // used to be an empty `if` block -- the comment said "store
+          // account" but nothing inside it actually called
+          // `storeAccount()`, so no login through this method (every
+          // normal sign-in, and the re-auth-needed "switch account" path
+          // in credentials_screen.dart) ever persisted a distinct entry
+          // into `storedAccounts`. Whichever account this app happened
+          // to store first (via `AppEntry`'s own separate, best-effort
+          // side effect) was the only one that ever showed up correctly
+          // in the Switch Accounts list; every other login just kept
+          // re-authenticating without ever being recorded as its own
+          // account.
           if (currentSession != null)
             SessionService.instance
                 .storeAccount(
@@ -766,6 +843,7 @@ class LoginProvider with ChangeNotifier {
   Future<String?> _checkAccessPermissions() =>
       OdooSessionManager.checkCurrentSessionAccess();
 
+  /// Stores the time of the last successful authentication in local storage.
   Future<void> _setAuthenticationTimestamp() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -774,6 +852,7 @@ class LoginProvider with ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Returns whether [url] parses to a URI with a scheme and host, adding the selected protocol if it has none.
   bool isValidUrl(String url) {
     try {
       String urlToValidate = url.trim();
@@ -788,6 +867,7 @@ class LoginProvider with ChangeNotifier {
     }
   }
 
+  /// Whether all fields are filled, a database is selected and nothing is loading.
   bool get isFormReady {
     return urlController.text.trim().isNotEmpty &&
         emailController.text.trim().isNotEmpty &&
@@ -853,7 +933,7 @@ class LoginProvider with ChangeNotifier {
       );
 
 
-      /// Persist last used server + database
+      // Persist last used server + database
       final prefs = await SharedPreferences.getInstance();
       // session_info has no 'server_url' key in stock Odoo — this must come
       // from the URL the caller actually authenticated against, not the
@@ -864,7 +944,7 @@ class LoginProvider with ChangeNotifier {
         sessionInfo['db'] ?? '',
       );
 
-      /// Mark logged in
+      // Mark logged in
       await prefs.setBool('isLoggedIn', true);
 
       final  clientnew = OdooClient(serverUrls,sessionId: odooSession);

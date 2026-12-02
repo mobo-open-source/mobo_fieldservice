@@ -1,9 +1,11 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/const/app_colors.dart';
 
-/// ── Format helpers ────────────────────────────────────────────────────────────
+// ── Format helpers ────────────────────────────────────────────────────────────
 
+/// Formats a distance in [meters] as `NNN m`, `N.N km` (under 10 km) or `NN km`; returns an em dash when it is not positive.
 String formatDistance(double meters) {
   if (meters <= 0) return '—';
   if (meters < 1000) return '${meters.round()} m';
@@ -11,6 +13,7 @@ String formatDistance(double meters) {
   return km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
 }
 
+/// Formats a duration in [seconds] as `N min` or `Nh Nm`; returns an em dash when it is not positive.
 String formatDuration(double seconds) {
   if (seconds <= 0) return '—';
   final mins = (seconds / 60).round();
@@ -20,6 +23,7 @@ String formatDuration(double seconds) {
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
+/// Returns the 12-hour local arrival time (e.g. `3:05 PM`) for a trip lasting [seconds] from now, or an empty string when it is not positive.
 String formatEta(double seconds) {
   if (seconds <= 0) return '';
   final arrival = DateTime.now().add(Duration(seconds: seconds.round()));
@@ -30,11 +34,13 @@ String formatEta(double seconds) {
   return '$hr12:$m $suffix';
 }
 
+/// Returns whether [deadline], parsed as a date-time, is in the past; unparseable text is never overdue.
 bool isOverdue(String deadline) {
   final d = DateTime.tryParse(deadline);
   return d != null && d.isBefore(DateTime.now());
 }
 
+/// Maps a task stage label to a colour by keyword (progress, done, cancel, plan, new), defaulting to the brand colour.
 Color stageColor(String stage) {
   final s = stage.toLowerCase();
   if (s.contains('progress') || s.contains('ongoing')) return AppColors.taskInProgress;
@@ -45,10 +51,13 @@ Color stageColor(String stage) {
   return primaryColor;
 }
 
-/// ── StageBadge ────────────────────────────────────────────────────────────────
+// ── StageBadge ────────────────────────────────────────────────────────────────
 
+/// Small pill showing a stage [label] in a tinted [color].
 class MapStageBadge extends StatelessWidget {
+  /// Text shown in the badge.
   final String label;
+  /// Colour used for the text, tinted background and border.
   final Color color;
 
   const MapStageBadge({super.key, required this.label, required this.color});
@@ -70,16 +79,23 @@ class MapStageBadge extends StatelessWidget {
   }
 }
 
-/// ── InfoChip ──────────────────────────────────────────────────────────────────
+// ── InfoChip ──────────────────────────────────────────────────────────────────
 
+/// Compact rounded chip with a leading icon and a single line of text.
+///
+/// With [accent] set it is drawn in the error colour, e.g. for overdue items.
 class MapInfoChip extends StatelessWidget {
   /// Builds the leading icon given the size/color this row already computes
   /// internally — a builder (not a bare `IconData`) so callers can use
   /// either a Material `Icon` or a `HugeIcon` here.
   final Widget Function(double size, Color color) icon;
+  /// Text shown next to the icon.
   final String text;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Whether to highlight the chip in the error colour.
   final bool accent;
+  /// Maximum number of text lines before it is ellipsized.
   final int maxLines;
 
   const MapInfoChip({
@@ -125,16 +141,21 @@ class MapInfoChip extends StatelessWidget {
   }
 }
 
-/// ── InfoRow ───────────────────────────────────────────────────────────────────
+// ── InfoRow ───────────────────────────────────────────────────────────────────
 
+/// Row with a small leading icon and a text line, used for the details of a task card (customer, deadline, address...).
 class MapInfoRow extends StatelessWidget {
   /// Builds the leading icon given the size/color this row already computes
   /// internally — a builder (not a bare `IconData`) so callers can use
   /// either a Material `Icon` or a `HugeIcon` here.
   final Widget Function(double size, Color color) icon;
+  /// Text shown next to the icon.
   final String text;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Optional override for the text colour; defaults to a muted grey.
   final Color? textColor;
+  /// Maximum number of text lines before it is ellipsized.
   final int maxLines;
 
   const MapInfoRow({
@@ -167,12 +188,17 @@ class MapInfoRow extends StatelessWidget {
   }
 }
 
-/// ── OpenTaskButton ────────────────────────────────────────────────────────────
+// ── OpenTaskButton ────────────────────────────────────────────────────────────
 
+/// Full-width "Open Task" button that turns into an "Opening..." loader while [loading].
 class MapOpenTaskButton extends StatelessWidget {
+  /// Called when the button is tapped (ignored while loading).
   final VoidCallback onTap;
+  /// Whether the task is being opened; disables the button and shows a loader.
   final bool loading;
+  /// Optional fixed button height; when null the height follows the padding.
   final double? height;
+  /// Font size of the label.
   final double fontSize;
 
   const MapOpenTaskButton({
@@ -191,9 +217,14 @@ class MapOpenTaskButton extends StatelessWidget {
       onPressed: loading ? null : onTap,
       style: ElevatedButton.styleFrom(
         backgroundColor: primaryColor,
-        disabledBackgroundColor: AppColors.buttonDisabledBg(isDark),
+        // Only ever disabled while opening: stay Mobo behind the loader.
+        disabledBackgroundColor: loading
+            ? primaryColor
+            : AppColors.buttonDisabledBg(isDark),
         foregroundColor: Colors.white,
-        disabledForegroundColor: AppColors.buttonDisabledFg,
+        disabledForegroundColor: loading
+            ? Colors.white
+            : AppColors.buttonDisabledFg,
         elevation: 0,
         padding: const EdgeInsets.symmetric(vertical: 11),
         shape: RoundedRectangleBorder(
@@ -202,13 +233,10 @@ class MapOpenTaskButton extends StatelessWidget {
         minimumSize: Size(double.infinity, height ?? 0),
       ),
       child: loading
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
+          ? ButtonLoading(
+              label: 'Opening...',
+              fontSize: fontSize,
+              loaderSize: 18,
             )
           : Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -229,9 +257,11 @@ class MapOpenTaskButton extends StatelessWidget {
   }
 }
 
-/// ── NavigateButton ────────────────────────────────────────────────────────────
+// ── NavigateButton ────────────────────────────────────────────────────────────
 
+/// Outlined "Start" button that begins navigation to a task.
 class MapNavigateButton extends StatelessWidget {
+  /// Called when the button is tapped.
   final VoidCallback onTap;
 
   const MapNavigateButton({super.key, required this.onTap});

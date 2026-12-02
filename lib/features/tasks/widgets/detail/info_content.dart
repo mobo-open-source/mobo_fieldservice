@@ -19,6 +19,8 @@ String _fmtHours(double hours) {
   return '${h}h ${m}m';
 }
 
+/// Formats an Odoo date string (`YYYY-MM-DD...`) as `Mon D, YYYY`.
+/// Returns an empty string for empty input and [raw] unchanged when it is not a dated string.
 String _fmtDate(String raw) {
   if (raw.isEmpty) return '';
   final parts = raw.split('-');
@@ -42,16 +44,24 @@ String _fmtDate(String raw) {
   return '${months[(m - 1).clamp(0, 11)]} $d, ${parts[0]}';
 }
 
+/// Thin divider placed between rows of the info list.
 Widget _sectionDivider(bool isDark) => Divider(
   height: 1,
   thickness: 1,
   color: isDark ? AppColors.elevatedDark : AppColors.inputFillLight,
 );
 
+/// Body of the task detail "Info" tab.
+/// Lists the task's key facts (project, deadline, dates, tags, ...) as label/value
+/// rows, followed by a "More details" group of less common fields.
 class InfoContent extends StatelessWidget {
+  /// Task whose information is displayed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Whether to show the "Under Warranty" row (only for tasks of warranty-enabled projects).
   final bool showWarrantySection;
+  /// Whether to show the worksheet template row.
   final bool showWorksheetSection;
   const InfoContent({
     super.key,
@@ -62,6 +72,8 @@ class InfoContent extends StatelessWidget {
   });
 
   @override
+  /// Builds the primary rows and the "More details" rows, skipping any whose value
+  /// is empty, or an empty state when there is nothing to show.
   Widget build(BuildContext context) {
     final labelStyle = TextStyle(
       fontSize: 12,
@@ -185,6 +197,7 @@ class InfoContent extends StatelessWidget {
     );
   }
 
+  /// Builds one label/value row; the `Tags` row renders its comma-separated value as chips.
   Widget _buildRow(
     _InfoRow row,
     TextStyle labelStyle,
@@ -237,6 +250,7 @@ class InfoContent extends StatelessWidget {
   }
 }
 
+/// A single label/value pair displayed by [InfoContent].
 class _InfoRow {
   final String label;
   final String value;

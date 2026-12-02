@@ -2,6 +2,7 @@ import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../model/task_stats_model.dart';
 
+/// Computes the field service task counters shown on the dashboard stats grid.
 class TaskStatsService {
   /// Fetches field service task counts for the current user.
   /// project.task with is_fsm=true is the Odoo Field Service task model.
@@ -13,7 +14,7 @@ class TaskStatsService {
 
     final userId = session.userId;
 
-    /// Base domain: field service tasks assigned to this user
+    // Base domain: field service tasks assigned to this user
     final baseDomain = [
       ['is_fsm', '=', true],
       [
@@ -22,45 +23,31 @@ class TaskStatsService {
         [userId],
       ],
       ['project_id', '!=', false],
-      if (await OdooSessionManager.hasTaskTemplateAncestorField())
+      if (await OdooSessionManager.hasTaskTemplateAncestorField(strict: true))
         ['has_template_ancestor', '=', false],
       ['display_in_project', '=', true],
     ];
 
-    /// Detect which "done/closed" field exists on this Odoo version:
-    /// Odoo 16/17 uses fsm_done, Odoo 18/19 uses state='done' or stage fold.
-    /// We probe fsm_done first; if absent fall back to stage_id.fold.
-    /// Completion is driven by the task's *stage* (the Done stage,
-    /// `stage_id.fold`), not the separate `state`/`fsm_done` badge. Only
-    /// Odoo 20 planning slots (no stages) keep the state-based check.
-    final hasFsmDone = await FsmGateway.isPlanning();
+    // Active / Completed: the same definition the task list's Open / Closed
+    // filters use -- those are what the tiles open, so the number on a tile
+    // is the number of tasks it shows (see
+    // OdooSessionManager.taskClosedDomain: the task's state on Odoo 17-19,
+    // as Odoo's own Open / Closed Tasks filters; the shift's state on 20).
+    //
+    // They were briefly counted by `fsm_done` instead. Odoo sets that flag
+    // only from Field Service's "Mark as done" button and never from the
+    // task's state, so tasks set to Done with the state button counted as
+    // Active: the tile said Completed 0, the list it opened showed 3.
+    final List<dynamic> doneDomain = [
+      ...baseDomain,
+      ...await OdooSessionManager.taskClosedDomain(closed: true),
+    ];
+    final List<dynamic> activeDomain = [
+      ...baseDomain,
+      ...await OdooSessionManager.taskClosedDomain(closed: false),
+    ];
 
-    final List<dynamic> doneDomain = hasFsmDone
-        ? [
-            ...baseDomain,
-            ['fsm_done', '=', true],
-          ]
-        : [
-            ...baseDomain,
-            '|',
-            ['stage_id.fold', '=', true],
-            ['stage_id.name', 'ilike', 'done'],
-          ];
-
-    final List<dynamic> activeDomain = hasFsmDone
-        ? [
-            ...baseDomain,
-            ['fsm_done', '=', false],
-          ]
-        : [
-            ...baseDomain,
-            '!',
-            '|',
-            ['stage_id.fold', '=', true],
-            ['stage_id.name', 'ilike', 'done'],
-          ];
-
-    /// Run all 4 counts in parallel
+    // Run all 4 counts in parallel
     final results = await Future.wait([
       _count(activeDomain),
       _count(baseDomain),
@@ -68,7 +55,7 @@ class TaskStatsService {
       _count([
         ['is_fsm', '=', true],
         ['project_id', '!=', false],
-        if (await OdooSessionManager.hasTaskTemplateAncestorField())
+        if (await OdooSessionManager.hasTaskTemplateAncestorField(strict: true))
           ['has_template_ancestor', '=', false],
         ['display_in_project', '=', true],
       ]),

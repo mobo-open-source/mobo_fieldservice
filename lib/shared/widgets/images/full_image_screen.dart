@@ -3,6 +3,11 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+/// Full-screen viewer for an in-memory image with pinch-zoom (1x to 5x) and
+/// double-tap zoom.
+///
+/// The app bar shows [imageName] when given, otherwise [title]; both lines are
+/// shown when they differ.
 class FullImageScreen extends StatefulWidget {
   final Uint8List imageBytes;
   final String? title;
@@ -19,6 +24,8 @@ class FullImageScreen extends StatefulWidget {
   State<FullImageScreen> createState() => _FullImageScreenState();
 }
 
+/// State for [FullImageScreen]; holds the zoom transformation and the last
+/// double-tap position.
 class _FullImageScreenState extends State<FullImageScreen> {
   final TransformationController _transformationController =
       TransformationController();
@@ -31,6 +38,8 @@ class _FullImageScreenState extends State<FullImageScreen> {
     super.dispose();
   }
 
+  /// Toggles zoom: resets to the original size when zoomed, otherwise zooms in
+  /// to [_zoomScale] around the last double-tap position.
   void _handleDoubleTap() {
     final matrix = _transformationController.value;
     if (matrix != Matrix4.identity()) {
@@ -46,6 +55,8 @@ class _FullImageScreenState extends State<FullImageScreen> {
     }
   }
 
+  /// Returns the app bar title: the image name if set, else the title, else
+  /// "Image".
   String _getDisplayTitle() {
     if (widget.imageName != null && widget.imageName!.isNotEmpty) {
       return widget.imageName!;
@@ -53,6 +64,7 @@ class _FullImageScreenState extends State<FullImageScreen> {
     return widget.title ?? 'Image';
   }
 
+  /// Builds the scaffold with the zoomable image and an error icon fallback.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

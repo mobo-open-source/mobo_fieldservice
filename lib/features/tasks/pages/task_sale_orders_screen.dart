@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -32,11 +33,13 @@ String formatOrderDate(String raw) {
   return '${months[d.month - 1]} ${d.day}, ${d.year}';
 }
 
+/// Small rounded chip showing a state [label] tinted with [color].
 class StateChip extends StatelessWidget {
   final String label;
   final Color color;
   const StateChip({super.key, required this.label, required this.color});
 
+  /// Builds the app bar (title plus task name) and the animated loading/error/empty/list body.
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -59,7 +62,9 @@ class StateChip extends StatelessWidget {
 
 /// The sale orders linked to one task / visit. Tapping one opens its detail.
 class TaskSaleOrdersScreen extends StatefulWidget {
+  /// Id of the task (Odoo 17-19) or visit (Odoo 20) whose sale orders are listed.
   final int taskId;
+  /// Name of the task or visit, shown under the screen title.
   final String taskName;
 
   const TaskSaleOrdersScreen({
@@ -72,6 +77,7 @@ class TaskSaleOrdersScreen extends StatefulWidget {
   State<TaskSaleOrdersScreen> createState() => _TaskSaleOrdersScreenState();
 }
 
+/// State for [TaskSaleOrdersScreen]; owns the loading, error and loaded order list.
 class _TaskSaleOrdersScreenState extends State<TaskSaleOrdersScreen> {
   final _service = SaleOrderService();
   List<SaleOrderSummary> _orders = [];
@@ -84,6 +90,9 @@ class _TaskSaleOrdersScreenState extends State<TaskSaleOrdersScreen> {
     _load();
   }
 
+  /// Fetches the linked sale orders, updating the loading/error state.
+  ///
+  /// Also used as the retry and pull-to-refresh action.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -159,9 +168,11 @@ class _TaskSaleOrdersScreenState extends State<TaskSaleOrdersScreen> {
     );
   }
 
+  /// Returns the content for the current state: loader, error with retry, empty message
+  /// or the list of order cards (all pull-to-refresh capable except the loader).
   Widget _body(bool isDark) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: primaryColor));
+      return const Center(child: MoboLoader(color: primaryColor));
     }
     if (_error != null) {
       return CommonErrorWidget(
@@ -220,6 +231,7 @@ class _TaskSaleOrdersScreenState extends State<TaskSaleOrdersScreen> {
   }
 }
 
+/// Tappable card summarising one sale order: number, state, customer, date and total.
 class _OrderCard extends StatelessWidget {
   final SaleOrderSummary order;
   final bool isDark;

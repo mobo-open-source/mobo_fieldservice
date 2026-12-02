@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Shimmer skeleton list (eight placeholder cards) shown while employees load.
 class EmployeeShimmerList extends StatelessWidget {
   final bool isDark;
   const EmployeeShimmerList({super.key, required this.isDark});

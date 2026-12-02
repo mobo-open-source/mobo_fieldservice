@@ -22,6 +22,7 @@ import '../../login/services/odoo_totp_service.dart';
 import '../../../core/routing/page_transition.dart';
 import '../../../features/dashboard/provider/dashboard_task_provider.dart';
 import '../../../features/tasks/provider/task_provider.dart';
+import '../../../features/shifts/provider/shift_list_provider.dart';
 import '../../../features/employee/provider/employee_provider.dart';
 import '../../../features/map/provider/map_provider.dart';
 import '../../../features/timesheet/provider/timesheet_list_provider.dart';
@@ -32,9 +33,13 @@ import '../../../shared/widgets/dialogs/common_dialog.dart';
 import '../../../shared/widgets/dialogs/loading_dialog.dart';
 import '../providers/profile_provider.dart';
 
+/// Expandable Profile row listing the other saved accounts, from which the user
+/// can switch to one, remove one or add a new account.
 class SwitchAccountWidget extends StatelessWidget {
   const SwitchAccountWidget({super.key});
 
+  /// Builds the "Switch Accounts" expansion tile: every stored account except the
+  /// current one, an empty state when there are none, and the Add Account button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -45,17 +50,17 @@ class SwitchAccountWidget extends StatelessWidget {
       builder: (context, sessionService, child) {
         final currentSession = sessionService.currentSession;
 
-        /// Identity is always the full (userId, serverUrl, database)
-        /// triple -- never userId alone. Odoo user ids are small
-        /// per-database integers (the first non-admin user is often the
-        /// same low id across separately-provisioned databases), so two
-        /// genuinely different accounts on different servers/databases can
-        /// easily share a numeric userId. A userId-only pre-filter used to
-        /// live here and silently dropped any OTHER account that happened
-        /// to share the current one's id, regardless of server/database --
-        /// exactly the "a genuinely different account sometimes doesn't
-        /// show up" symptom. `_isCurrentAccount` alone is both correct and
-        /// sufficient.
+        // Identity is always the full (userId, serverUrl, database)
+        // triple -- never userId alone. Odoo user ids are small
+        // per-database integers (the first non-admin user is often the
+        // same low id across separately-provisioned databases), so two
+        // genuinely different accounts on different servers/databases can
+        // easily share a numeric userId. A userId-only pre-filter used to
+        // live here and silently dropped any OTHER account that happened
+        // to share the current one's id, regardless of server/database --
+        // exactly the "a genuinely different account sometimes doesn't
+        // show up" symptom. `_isCurrentAccount` alone is both correct and
+        // sufficient.
         final otherAccounts = sessionService.storedAccounts.where((account) {
           if (currentSession == null) return false;
           return !_isCurrentAccount(account, sessionService);
@@ -65,14 +70,14 @@ class SwitchAccountWidget extends StatelessWidget {
         final accountCount = otherAccounts.length;
 
         return Theme(
-          /// Base this on the ambient theme instead of a bare ThemeData() --
-          /// a from-scratch ThemeData carries Flutter's default font
-          /// (Roboto) and default colour scheme, not the app's Manrope
-          /// text theme. That mismatched line-height made this row a
-          /// different height than the Settings/Logout ListTiles around
-          /// it, which is why its chevron sat higher than theirs instead
-          /// of on the same horizontal band. It also silently ignored dark
-          /// mode, since a bare ThemeData() is always light.
+          // Base this on the ambient theme instead of a bare ThemeData() --
+          // a from-scratch ThemeData carries Flutter's default font
+          // (Roboto) and default colour scheme, not the app's Manrope
+          // text theme. That mismatched line-height made this row a
+          // different height than the Settings/Logout ListTiles around
+          // it, which is why its chevron sat higher than theirs instead
+          // of on the same horizontal band. It also silently ignored dark
+          // mode, since a bare ThemeData() is always light.
           data: Theme.of(context).copyWith(
             dividerColor: Colors.transparent,
             splashColor: Colors.transparent,
@@ -81,24 +86,24 @@ class SwitchAccountWidget extends StatelessWidget {
           child: ExpansionTile(
             shape: const Border(),
             collapsedShape: const Border(),
-            /// Same content padding as the Settings/Logout ListTiles above
-            /// and below this row -- the vertical:4 override this used to
-            /// carry made this tile shorter than its siblings, so its icon
-            /// and chevron sat higher than theirs instead of on the same
-            /// horizontal band.
+            // Same content padding as the Settings/Logout ListTiles above
+            // and below this row -- the vertical:4 override this used to
+            // carry made this tile shorter than its siblings, so its icon
+            // and chevron sat higher than theirs instead of on the same
+            // horizontal band.
             tilePadding: const EdgeInsets.only(left: 16,right: 22),
             leading: HugeIcon(
               icon: HugeIcons.strokeRoundedUserSwitch,
               size: 22,
               color: iconColor,
             ),
-            /// A bare Icon, styled exactly like the Settings tile's chevron
-            /// above. Left to its default, ExpansionTile instead wraps its
-            /// arrow in a RotationTransition, which measures/positions
-            /// differently to a plain Icon and was the actual source of the
-            /// two chevrons sitting on different horizontal bands -- giving
-            /// this one the same widget shape as Settings' is what makes the
-            /// two rows line up.
+            // A bare Icon, styled exactly like the Settings tile's chevron
+            // above. Left to its default, ExpansionTile instead wraps its
+            // arrow in a RotationTransition, which measures/positions
+            // differently to a plain Icon and was the actual source of the
+            // two chevrons sitting on different horizontal bands -- giving
+            // this one the same widget shape as Settings' is what makes the
+            // two rows line up.
             trailing: Icon(
               Icons.keyboard_arrow_down_rounded,
               color: isDark ? Colors.grey[400] : Colors.black54,
@@ -127,7 +132,7 @@ class SwitchAccountWidget extends StatelessWidget {
                     account,
                     sessionService,
                     isCurrent:
-                        false, /// Always false since we filtered out current
+                        false, // Always false since we filtered out current
                   ),
                 ),
               _buildAddAccountButton(context),
@@ -138,6 +143,8 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Returns true when [account] is the signed-in account, comparing user id,
+  /// normalized server URL and database together.
   bool _isCurrentAccount(
     Map<String, dynamic> account,
     SessionService sessionService,
@@ -145,18 +152,19 @@ class SwitchAccountWidget extends StatelessWidget {
     final currentSession = sessionService.currentSession;
     if (currentSession == null) return false;
 
-    /// `serverUrl` is normalized on both sides before comparing -- a raw
-    /// `==` here previously meant the SAME server, saved via two different
-    /// screens (e.g. one with a trailing slash, one without), compared as
-    /// unequal. That let a stale duplicate row for the account you're
-    /// already on fail to match, so it stayed visible as an "other"
-    /// account in its own switch list.
+    // `serverUrl` is normalized on both sides before comparing -- a raw
+    // `==` here previously meant the SAME server, saved via two different
+    // screens (e.g. one with a trailing slash, one without), compared as
+    // unequal. That let a stale duplicate row for the account you're
+    // already on fail to match, so it stayed visible as an "other"
+    // account in its own switch list.
     return account['userId']?.toString() == currentSession.userId.toString() &&
         normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
             normalizeServerUrl(currentSession.serverUrl) &&
         account['database'] == currentSession.database;
   }
 
+  /// Builds the placeholder shown when no other account is saved.
   Widget _buildEmptyState(BuildContext context, SessionService sessionService) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -201,6 +209,9 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the row for one saved account: avatar, name, database, a re-auth
+  /// warning when needed and, unless [isCurrent], a remove menu. Tapping the row
+  /// switches to the account.
   Widget _buildAccountTile(
     BuildContext context,
     Map<String, dynamic> account,
@@ -298,10 +309,10 @@ class SwitchAccountWidget extends StatelessWidget {
           ],
         ),
 
-        /// Overflow menu carrying the destructive action. Offered only for
-        /// accounts other than the signed-in one -- the active account is
-        /// re-stored from the live session on launch, so removing it here
-        /// would just come straight back.
+        // Overflow menu carrying the destructive action. Offered only for
+        // accounts other than the signed-in one -- the active account is
+        // re-stored from the live session on launch, so removing it here
+        // would just come straight back.
         trailing: isCurrent
             ? null
             : PopupMenuButton<String>(
@@ -310,11 +321,11 @@ class SwitchAccountWidget extends StatelessWidget {
                   color: isDark ? Colors.grey[400] : Colors.grey[600],
                   size: 18,
                 ),
-                /// Material 3 tints an elevated surface's background with
-                /// the theme's primary colour by default ("surface tint").
-                /// On this app's crimson primary that showed up as a pink
-                /// wash behind the Remove item -- pin the panel to a plain
-                /// surface colour instead.
+                // Material 3 tints an elevated surface's background with
+                // the theme's primary colour by default ("surface tint").
+                // On this app's crimson primary that showed up as a pink
+                // wash behind the Remove item -- pin the panel to a plain
+                // surface colour instead.
                 color: isDark ? Colors.grey[850] : Colors.white,
                 surfaceTintColor: Colors.transparent,
                 onSelected: (value) async {
@@ -346,8 +357,8 @@ class SwitchAccountWidget extends StatelessWidget {
                 ],
               ),
 
-        /// The whole row switches, now that the trailing slot belongs to the
-        /// menu instead of a "Switch" button.
+        // The whole row switches, now that the trailing slot belongs to the
+        // menu instead of a "Switch" button.
         onTap: isCurrent
             ? null
             : () async {
@@ -357,13 +368,15 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the Add Account button, which opens the server setup flow in
+  /// adding-account mode.
   Widget _buildAddAccountButton(BuildContext context) {
     return Container(
       margin: const EdgeInsets.all(16),
       width: double.infinity,
       child: ElevatedButton.icon(
         onPressed: () {
-          /// Use current session's server URL and database like sales_app1
+          // Use current session's server URL and database like sales_app1
           final sessionService = Provider.of<SessionService>(
             context,
             listen: false,
@@ -388,12 +401,18 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Switches to [account] behind a loading dialog.
+  ///
+  /// Accounts flagged for re-authentication, or stored without a password, go
+  /// straight to the credentials screen. On failure the user is routed by cause:
+  /// access denied dialog, TOTP screen for 2FA, credentials screen for bad
+  /// credentials, otherwise a generic error dialog.
   Future<void> _switchAccount(
     BuildContext context,
     Map<String, dynamic> account,
     SessionService sessionService,
   ) async {
-    /// Check if account needs re-authentication
+    // Check if account needs re-authentication
     final needsReauth = account['needsReauth']?.toString() == 'true';
     final hasEmptyPassword = account['password']?.toString().isEmpty == true;
 
@@ -422,7 +441,7 @@ class SwitchAccountWidget extends StatelessWidget {
 
         final errorStr = e.toString();
 
-        /// Access denied (portal user or no FSM group)
+        // Access denied (portal user or no FSM group)
         if (errorStr.contains('__access_denied__:')) {
           final message = errorStr.replaceFirst(
             RegExp(r'.*__access_denied__:'),
@@ -432,20 +451,20 @@ class SwitchAccountWidget extends StatelessWidget {
           return;
         }
 
-        /// The account has 2FA and its stored session is no longer usable,
-        /// so the password step alone can't finish the switch — send the
-        /// user to the TOTP screen to enter a code.
-        ///
-        /// Matched by TYPE, not by substring: MfaRequiredException's message
-        /// contains the word "authentication", so the generic check below
-        /// used to classify it as bad credentials and drop the user on the
-        /// full sign-in screen instead.
+        // The account has 2FA and its stored session is no longer usable,
+        // so the password step alone can't finish the switch — send the
+        // user to the TOTP screen to enter a code.
+        //
+        // Matched by TYPE, not by substring: MfaRequiredException's message
+        // contains the word "authentication", so the generic check below
+        // used to classify it as bad credentials and drop the user on the
+        // full sign-in screen instead.
         if (e is MfaRequiredException) {
           _promptForTotp(context, account, sessionService);
           return;
         }
 
-        /// Handle re-authentication case
+        // Handle re-authentication case
         if (errorStr.toLowerCase().contains('authentication') ||
             errorStr.toLowerCase().contains('password') ||
             errorStr.toLowerCase().contains('credentials')) {
@@ -471,6 +490,8 @@ class SwitchAccountWidget extends StatelessWidget {
     }
   }
 
+  /// Removes [account] from the saved accounts after confirmation, matching it by
+  /// user id, normalized server URL and database, and reports the outcome.
   Future<void> _removeAccount(
     BuildContext context,
     Map<String, dynamic> account,
@@ -489,12 +510,12 @@ class SwitchAccountWidget extends StatelessWidget {
 
     if (confirmed != true) return;
 
-    /// Match on the full identity, not just the user id: the same id belongs
-    /// to different people on different servers/databases, so matching on it
-    /// alone can delete the wrong entry. `serverUrl` is normalized on both
-    /// sides for the same reason as `_isCurrentAccount` above -- a raw `==`
-    /// can fail to match a legacy, differently-formatted duplicate row for
-    /// what is otherwise the identical account.
+    // Match on the full identity, not just the user id: the same id belongs
+    // to different people on different servers/databases, so matching on it
+    // alone can delete the wrong entry. `serverUrl` is normalized on both
+    // sides for the same reason as `_isCurrentAccount` above -- a raw `==`
+    // can fail to match a legacy, differently-formatted duplicate row for
+    // what is otherwise the identical account.
     final accountIndex = sessionService.storedAccounts.indexWhere(
       (stored) =>
           stored['userId']?.toString() == account['userId']?.toString() &&
@@ -527,6 +548,7 @@ class SwitchAccountWidget extends StatelessWidget {
     }
   }
 
+  /// Builds the circular, bordered avatar for [account].
   Widget _buildUserAvatar(
     Map<String, dynamic> account,
     bool isCurrent,
@@ -551,6 +573,12 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Returns the avatar image for an account.
+  ///
+  /// Uses the stored base64 photo when present; otherwise loads the user's image
+  /// from the server with that account's own session cookie and a cache key scoped
+  /// to server, database and user, so accounts never show each other's photo.
+  /// Falls back to initials.
   Widget _buildAvatarImage(
     String? serverUrl,
     dynamic userId,
@@ -558,7 +586,7 @@ class SwitchAccountWidget extends StatelessWidget {
     bool isDark, [
     Map<String, dynamic>? account,
   ]) {
-    /// Prefer stored base64 image if available
+    // Prefer stored base64 image if available
     final imageBase64 = account != null
         ? account['imageBase64'] as String?
         : null;
@@ -583,21 +611,21 @@ class SwitchAccountWidget extends StatelessWidget {
       return _buildDefaultAvatar(isCurrent, isDark, account);
     }
 
-    /// Try avatar URL
+    // Try avatar URL
     final avatarUrl =
         '$serverUrl/web/image?model=res.users&id=$userId&field=image_128';
 
-    /// This request MUST be scoped to this row's own account, not whatever
-    /// session the shared HTTP client is currently carrying -- without an
-    /// explicit session cookie, Odoo resolves the request against the
-    /// ambient/active session and can happily serve back a DIFFERENT
-    /// account's photo for this row (see the `sessionId` this account was
-    /// stored with, in `SessionService.storeAccount`). The cache key is
-    /// likewise scoped to server+database+user (not a per-build timestamp,
-    /// which defeated caching entirely) so two different accounts can never
-    /// collide on the same cached image even if their numeric user ids
-    /// happen to coincide across databases -- mirrors the pattern already
-    /// used for customer avatars in `customer_typeahead_field.dart`.
+    // This request MUST be scoped to this row's own account, not whatever
+    // session the shared HTTP client is currently carrying -- without an
+    // explicit session cookie, Odoo resolves the request against the
+    // ambient/active session and can happily serve back a DIFFERENT
+    // account's photo for this row (see the `sessionId` this account was
+    // stored with, in `SessionService.storeAccount`). The cache key is
+    // likewise scoped to server+database+user (not a per-build timestamp,
+    // which defeated caching entirely) so two different accounts can never
+    // collide on the same cached image even if their numeric user ids
+    // happen to coincide across databases -- mirrors the pattern already
+    // used for customer avatars in `customer_typeahead_field.dart`.
     final sessionId = account?['sessionId'] as String?;
     final database = account?['database'] as String?;
 
@@ -627,6 +655,7 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the initials avatar used when no photo is available.
   Widget _buildDefaultAvatar(
     bool isCurrent,
     bool isDark, [
@@ -638,6 +667,13 @@ class SwitchAccountWidget extends StatelessWidget {
     );
   }
 
+  /// Switches the app to [account] without user input.
+  ///
+  /// Marks an account operation (suppressing the biometric prompt), clears the
+  /// outgoing account's scoped state, then first tries to restore the account's
+  /// stored session and falls back to a password sign-in after an access check.
+  /// The new session is saved and [_finishSwitch] completes the switch; on failure
+  /// the account operation is ended and the error rethrown.
   Future<void> _performDirectAccountSwitch(
     BuildContext context,
     Map<String, dynamic> account,
@@ -654,33 +690,33 @@ class SwitchAccountWidget extends StatelessWidget {
       final serverUrl = account['serverUrl']?.toString() ?? '';
       final database = account['database']?.toString() ?? '';
 
-      /// Try to retrieve password. Absence is no longer fatal on its own —
-      /// the stored-session path below needs no password at all, which is
-      /// what makes switching into a 2FA account possible.
+      // Try to retrieve password. Absence is no longer fatal on its own —
+      // the stored-session path below needs no password at all, which is
+      // what makes switching into a 2FA account possible.
       password = await sessionService.retrievePasswordWithMultiplePatterns(
         account,
       );
 
-      /// Drop the outgoing account's cached lists, queued writes and
-      /// company selection BEFORE the new session goes live, so none of it
-      /// can be read or replayed against the incoming database. Switching
-      /// used to clear none of this.
+      // Drop the outgoing account's cached lists, queued writes and
+      // company selection BEFORE the new session goes live, so none of it
+      // can be read or replayed against the incoming database. Switching
+      // used to clear none of this.
       await OdooSessionManager.clearAccountScopedState();
 
-      /// ── Preferred path: reuse this account's stored session cookie ─────
-      ///
-      /// A password re-auth can NEVER complete for a 2FA account: Odoo
-      /// answers `/web/session/authenticate` with `{'uid': null}` while the
-      /// second factor is pending, which this app surfaces as
-      /// [MfaRequiredException]. Switching therefore has to restore the
-      /// session that was already verified at login time. Odoo keeps a
-      /// session valid for SESSION_LIFETIME (7 days in 17, 18 and 19), and
-      /// `get_session_info` only reports a real `uid` once MFA has actually
-      /// passed — so a non-null `uid` here proves the session is still
-      /// fully authenticated, with no code to re-enter.
-      ///
-      /// This runs for non-2FA accounts too: it's one cheap RPC and saves
-      /// them a needless password round-trip.
+      // ── Preferred path: reuse this account's stored session cookie ─────
+      //
+      // A password re-auth can NEVER complete for a 2FA account: Odoo
+      // answers `/web/session/authenticate` with `{'uid': null}` while the
+      // second factor is pending, which this app surfaces as
+      // [MfaRequiredException]. Switching therefore has to restore the
+      // session that was already verified at login time. Odoo keeps a
+      // session valid for SESSION_LIFETIME (7 days in 17, 18 and 19), and
+      // `get_session_info` only reports a real `uid` once MFA has actually
+      // passed — so a non-null `uid` here proves the session is still
+      // fully authenticated, with no code to re-enter.
+      //
+      // This runs for non-2FA accounts too: it's one cheap RPC and saves
+      // them a needless password round-trip.
       final storedSessionId = account['sessionId']?.toString();
       if (storedSessionId != null && storedSessionId.isNotEmpty) {
         final restored = await _restoreStoredSession(
@@ -698,16 +734,16 @@ class SwitchAccountWidget extends StatelessWidget {
         }
       }
 
-      /// ── Fallback: the stored session is gone/expired ───────────────────
-      /// Only a password re-auth is left. For a 2FA account this raises
-      /// [MfaRequiredException], which _switchAccount turns into the TOTP
-      /// screen rather than a full sign-in.
+      // ── Fallback: the stored session is gone/expired ───────────────────
+      // Only a password re-auth is left. For a 2FA account this raises
+      // [MfaRequiredException], which _switchAccount turns into the TOTP
+      // screen rather than a full sign-in.
       if (password == null || password.isEmpty) {
         throw Exception('No password found for account');
       }
 
-      /// Check portal user and Field Service access BEFORE authenticate()
-      /// so _cachedSession is never overwritten with an unauthorized user.
+      // Check portal user and Field Service access BEFORE authenticate()
+      // so _cachedSession is never overwritten with an unauthorized user.
       final accessError = await OdooSessionManager.checkUserAccess(
         serverUrl: serverUrl,
         database: database,
@@ -732,7 +768,7 @@ class SwitchAccountWidget extends StatelessWidget {
         allowedCompanyIds: newSession.allowedCompanyIds,
       );
 
-      /// Save corrected session
+      // Save corrected session
       await fixedSession.saveToPrefs();
       await OdooSessionManager.updateSession(fixedSession);
       sessionService.updateSession(fixedSession);
@@ -799,17 +835,17 @@ class SwitchAccountWidget extends StatelessWidget {
         sessionId: sessionId,
       );
     } catch (_) {
-      /// Unreachable, expired, or MFA-pending — nothing restorable.
+      // Unreachable, expired, or MFA-pending — nothing restorable.
       return false;
     }
 
     final uid = info['uid'];
     if (uid == null || uid == false) return false;
 
-    /// A session is bound to exactly one database (Odoo derives its token
-    /// from that database's `database.secret`), so refuse a cookie whose
-    /// session_info reports a different db than the account being switched
-    /// into — restoring it would point the app at the wrong data set.
+    // A session is bound to exactly one database (Odoo derives its token
+    // from that database's `database.secret`), so refuse a cookie whose
+    // session_info reports a different db than the account being switched
+    // into — restoring it would point the app at the wrong data set.
     final sessionDb = info['db']?.toString();
     if (sessionDb != null && sessionDb.isNotEmpty && sessionDb != database) {
       return false;
@@ -817,9 +853,9 @@ class SwitchAccountWidget extends StatelessWidget {
 
     if (!context.mounted) return false;
 
-    /// Reuses the exact same path the 2FA login uses to turn a
-    /// get_session_info payload into a saved session, including the
-    /// portal-user / Field-Service access check.
+    // Reuses the exact same path the 2FA login uses to turn a
+    // get_session_info payload into a saved session, including the
+    // portal-user / Field-Service access check.
     final accessError =
         await context.read<LoginProvider>().onLoginSuccessFromSession(
               info,
@@ -846,15 +882,16 @@ class SwitchAccountWidget extends StatelessWidget {
   ) async {
     if (!context.mounted) return;
 
-    /// No explicit refetch here: this route (and `context`) is about to be
-    /// removed by the `pushAndRemoveUntil` below, so a post-frame callback
-    /// registered against it would never actually fire -- `AppEntry`'s
-    /// fresh `HomeScaffold.initState()` reliably does this same
-    /// `CompanyProvider.initialize()` / `ProfileProvider.fetchUserProfile()`
-    /// pair once it mounts.
+    // No explicit refetch here: this route (and `context`) is about to be
+    // removed by the `pushAndRemoveUntil` below, so a post-frame callback
+    // registered against it would never actually fire -- `AppEntry`'s
+    // fresh `HomeScaffold.initState()` reliably does this same
+    // `CompanyProvider.initialize()` / `ProfileProvider.fetchUserProfile()`
+    // pair once it mounts.
     context.read<TimesheetProvider>().reset();
     context.read<DashboardTaskProvider>().reset();
     context.read<TaskProvider>().reset();
+    context.read<ShiftListProvider>().reset();
     context.read<AssigneeProvider>().reset();
     context.read<TimesheetListProvider>().reset();
     context.read<TaskStatsProvider>().reset();
@@ -872,6 +909,7 @@ class SwitchAccountWidget extends StatelessWidget {
     biometricContext.endAccountOperation('account_switch');
   }
 
+  /// Maps a raw switch error message to a short user-facing explanation.
   String _parseAccountSwitchError(String error) {
     final errorLower = error.toLowerCase();
 
@@ -907,6 +945,7 @@ class SwitchAccountWidget extends StatelessWidget {
     return 'Failed to switch account. Please try again or re-add this account.';
   }
 
+  /// Shows an error dialog with a Close button.
   void _showErrorDialog(BuildContext context, String title, String message) {
     showDialog(
       context: context,

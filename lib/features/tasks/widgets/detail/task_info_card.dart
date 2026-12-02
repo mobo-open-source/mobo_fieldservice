@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -23,10 +24,19 @@ import '../../services/task_service.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:mobo_feild_service/features/timesheet/provider/timesheet_list_provider.dart';
 
+/// Header card of the task detail screen.
+/// Shows the task name, stage, assignee, project, customer contact actions and
+/// schedule, plus the timer / visit workflow controls. On Odoo 17-19 it offers a
+/// Start/Stop timer on the task; on Odoo 20 Planning it drives the visit workflow
+/// (Start Visit, Start Work, Stop Work, Finish Task) with photo capture.
 class TaskInfoCard extends StatefulWidget {
+  /// Task (or, on Odoo 20, the planning shift) the card is about.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Colour used for the stage pill.
   final Color stageColor;
+  /// Called after a running timer has been saved as a timesheet entry, so the page can reload hours.
   final VoidCallback? onTimerSaved;
 
   /// Odoo 20: called after starting the timer also started the visit, so
@@ -39,7 +49,13 @@ class TaskInfoCard extends StatefulWidget {
   /// Set when opened from the running-timer notification: 'stop' or
   /// 'finish'. Runs once, then [onAutoActionHandled] clears it.
   final String? autoAction;
+  /// Called once [autoAction] has been consumed, so the page clears it.
   final VoidCallback? onAutoActionHandled;
+
+  /// Renders only the visit workflow (Start Visit / timer / Stop Work /
+  /// Finish Task), without the title, customer and schedule above it -- for
+  /// a page that shows those itself (the Odoo 20 shift detail).
+  final bool actionsOnly;
 
   const TaskInfoCard({
     super.key,
@@ -51,14 +67,22 @@ class TaskInfoCard extends StatefulWidget {
     this.onCompleteVisit,
     this.autoAction,
     this.onAutoActionHandled,
+    this.actionsOnly = false,
   });
 
   @override
   State<TaskInfoCard> createState() => _TaskInfoCardState();
 }
 
+/// Odoo 20: this card sits on the Shift details page, and its timer runs
+/// on the shift itself (Odoo 17-19: on the task).
+bool get _onShift => FsmGateway.isPlanningCached;
+
+/// State for [TaskInfoCard]: drives the timer and visit actions and tracks their progress.
 class _TaskInfoCardState extends State<TaskInfoCard> {
+  /// True while the Odoo 17-19 timer is being started (shows a spinner on the button).
   bool _isStarting = false;
+  /// Service used to start timers on the server.
   final _service = TimesheetService();
 
   @override
@@ -69,13 +93,19 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     }
   }
 
+  /// Starts a server-side timer for this card's record (shift on Odoo 20, task otherwise).
+  /// Returns the new timesheet id, or null on failure.
+  Future<int?> _startTimerHere() => _onShift
+      ? _service.startShiftTimer(widget.task.id)
+      : _service.startTimer(widget.task.id);
+
   /// The user tapped Stop work / Finish task on the timer notification.
   Future<void> _runAutoAction() async {
     final action = widget.autoAction;
     widget.onAutoActionHandled?.call();
     if (action == null || !mounted) return;
     final tp = context.read<TimesheetProvider>();
-    if (!(tp.isTimerRunning && tp.activeTaskId == widget.task.id)) {
+    if (!(tp.isRunningOn(widget.task.id, shift: _onShift))) {
       CustomSnackbar.showInfo(context, 'No timer is running on this task.');
       return;
     }
@@ -86,6 +116,9 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     }
   }
 
+  /// Starts the timer on this task (Odoo 17-19 flow).
+  /// First resolves any timer running on another task, then starts the timer on the
+  /// server and registers it in [timerProv]; failures are shown in a snackbar.
   Future<void> _onStart(TimesheetProvider timerProv) async {
     setState(() => _isStarting = true);
 
@@ -94,13 +127,14 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       context,
       timerProv,
       newTaskId: widget.task.id,
+      newIsShift: _onShift,
     )) {
       if (mounted) setState(() => _isStarting = false);
       return;
     }
     if (!mounted) return;
 
-    final timesheetId = await _service.startTimer(widget.task.id);
+    final timesheetId = await _startTimerHere();
     if (!mounted) return;
 
     if (timesheetId == null) {
@@ -121,6 +155,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       name: widget.task.name,
       projectName: widget.task.projectName,
       stageName: widget.task.stageName,
+      isShift: _onShift,
     );
 
     timerProv.startGlobalTimer(projectItem, timesheetId);
@@ -136,6 +171,8 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     }
   }
 
+  /// Pauses the running timer and opens the timesheet entry sheet to save it.
+  /// On a successful save the timesheet list is refreshed and [TaskInfoCard.onTimerSaved] is called.
   Future<void> _onStop(TimesheetProvider timerProv) async {
     final timesheetId = timerProv.activeTimesheetId!;
     final elapsed = timerProv.activeElapsed;
@@ -146,6 +183,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
           name: widget.task.name,
           projectName: widget.task.projectName,
           stageName: widget.task.stageName,
+          isShift: _onShift,
         );
 
     timerProv.pauseGlobalTimer();
@@ -172,6 +210,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     }
   }
 
+  /// Asks for confirmation, then discards the running timer and cancels its timesheet on the server.
   Future<void> _onDiscard(TimesheetProvider timerProv) async {
     final confirmed = await ConfirmDiscardDialog.show(
       context,
@@ -196,8 +235,11 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   // STOP TODAY'S WORK (photo, timer saved as a timesheet on the visit) or
   // FINISH TASK (photo, timer saved, visit completed).
 
+  /// Progress message of the current visit-workflow step; non-null shows a spinner instead of the buttons.
   String? _busyLabel;
 
+  /// Opens the camera and returns the captured image bytes, or null if cancelled or unavailable.
+  /// Shows an explanatory snackbar in both of those cases.
   Future<Uint8List?> _capturePhoto() async {
     try {
       final picked = await ImagePicker().pickImage(
@@ -232,6 +274,8 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     return _uploadPhoto(bytes, title);
   }
 
+  /// Uploads [bytes] as an attachment named [title] on this visit.
+  /// Returns false (after showing an error and clearing the busy label) if the upload fails.
   Future<bool> _uploadPhoto(Uint8List bytes, String title) async {
     setState(() => _busyLabel = 'Uploading photo...');
     final err = await PlanningFsmService.uploadSlotPhoto(
@@ -248,6 +292,9 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     return true;
   }
 
+  /// Runs the Start Visit / Start Work flow: photo, timer-switch check, photo upload,
+  /// then (when [signIn]) marks the visit started and finally starts the timer if the
+  /// server supports timesheets. Notifies [TaskInfoCard.onVisitStarted] when done.
   Future<void> _startWork(TimesheetProvider tp, {required bool signIn}) async {
     if (_busyLabel != null) return;
     setState(() => _busyLabel = 'Opening camera...');
@@ -264,6 +311,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
           context,
           tp,
           newTaskId: widget.task.id,
+      newIsShift: _onShift,
         )) {
           return;
         }
@@ -288,7 +336,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
 
       if (widget.task.displayTimesheetTimer) {
         setState(() => _busyLabel = 'Starting timer...');
-        final timesheetId = await _service.startTimer(widget.task.id);
+        final timesheetId = await _startTimerHere();
         if (!mounted) return;
         if (timesheetId == null) {
           final msg =
@@ -301,6 +349,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
               name: widget.task.name,
               projectName: widget.task.projectName,
               stageName: widget.task.stageName,
+              isShift: _onShift,
             ),
             timesheetId,
           );
@@ -315,12 +364,50 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     }
   }
 
+  /// The timer can't be turned into a timesheet (Timesheets were removed
+  /// from the server, or the save failed): says why and lets the user discard
+  /// the recorded time -- otherwise a timer like that could never be stopped.
+  /// Returns true if the timer was discarded (the caller may carry on) and
+  /// false if the user chose to keep it running.
+  Future<bool> _offerDiscard(TimesheetProvider tp, String reason) async {
+    final elapsed = tp.activeElapsed;
+    final confirmed = await ConfirmDiscardDialog.show(
+      context,
+      title: "Timer can't be saved",
+      message:
+          '$reason\n\nDiscard the recorded time (${_fmt(elapsed)}) and continue?',
+      cancelLabel: 'Keep timer',
+      discardLabel: 'Discard time',
+    );
+    if (confirmed != true) return false;
+    final taskId = tp.activeTaskId;
+    final timesheetId = tp.activeTimesheetId;
+    tp.clearGlobalTimer();
+    if (taskId != null && timesheetId != null) {
+      // Best effort: removes the empty timesheet line the timer created.
+      await tp.cancelTimer(timesheetId: timesheetId, taskId: taskId);
+    }
+    return true;
+  }
+
   /// Stops the running timer and saves it as a timesheet on the visit.
-  /// Returns false if saving failed (the timer is left running).
+  /// Time under a minute is saved as one minute. If saving is impossible or
+  /// fails, the user is offered to discard the time instead. Returns true
+  /// when the timer was saved or discarded, false if it is left running.
   Future<bool> _saveRunningTimer(TimesheetProvider tp) async {
     final timesheetId = tp.activeTimesheetId;
     if (timesheetId == null) return true;
     final taskId = widget.task.id;
+
+    // Timesheets are gone from this visit: nothing to save the time to.
+    if (!widget.task.displayTimesheetTimer) {
+      setState(() => _busyLabel = null);
+      return _offerDiscard(
+        tp,
+        'Timesheets are no longer available on this server, so the recorded '
+        'time can\'t be saved.',
+      );
+    }
 
     // Under a minute is saved as one minute.
     final elapsed = minimumTimesheet(tp.activeElapsed);
@@ -337,11 +424,11 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     if (ok) tp.clearGlobalTimer();
     if (!mounted) return ok;
     if (!ok) {
-      CustomSnackbar.showError(
-        context,
-        tp.error ?? 'Could not save the timesheet. Please try again.',
+      setState(() => _busyLabel = null);
+      return _offerDiscard(
+        tp,
+        tp.error ?? 'The timesheet could not be saved. Please try again.',
       );
-      return false;
     }
     context.read<TimesheetListProvider>().refresh();
     widget.onTimerSaved?.call();
@@ -349,6 +436,9 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     return true;
   }
 
+  /// Runs the Stop Work / Finish Task flow: takes a photo, saves the running timer (if any
+  /// is running on this visit) and, when [finish] is true, completes the visit through
+  /// [TaskInfoCard.onCompleteVisit].
   Future<void> _stopWork(TimesheetProvider tp, {required bool finish}) async {
     if (_busyLabel != null) return;
     // Saving the timer refreshes the page, which can rebuild this card; keep
@@ -359,7 +449,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       if (!await _photoStep(finish ? 'Finish task photo' : 'Stop work photo')) {
         return;
       }
-      final running = tp.isTimerRunning && tp.activeTaskId == widget.task.id;
+      final running = tp.isRunningOn(widget.task.id, shift: _onShift);
       if (running && !await _saveRunningTimer(tp)) return;
       if (mounted) setState(() => _busyLabel = null);
       if (finish) complete?.call();
@@ -470,11 +560,13 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     return '${months[d.month - 1]} ${d.day}, ${d.year}';
   }
 
+  /// Formats [d] as `HH:MM:SS`.
   String _fmt(Duration d) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
 
+  /// Builds a blue informational box with a [title] and [message], used when the visit cannot be started.
   Widget _infoNote(bool isDark, String title, String message) {
     final fg = isDark ? Colors.white : Colors.black87;
     return Container(
@@ -539,7 +631,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
             const SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: MoboLoader(),
             ),
             const SizedBox(width: 12),
             Text(_busyLabel!),
@@ -548,7 +640,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
       );
     }
 
-    final running = tp.isTimerRunning && tp.activeTaskId == widget.task.id;
+    final running = tp.isRunningOn(widget.task.id, shift: _onShift);
     final canTime = widget.task.displayTimesheetTimer;
 
     // Same rule as Odoo's own Start button: only a published (scheduled)
@@ -590,12 +682,29 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
             ),
           ),
           const SizedBox(height: 14),
-          _buttonPair(
-            _visitButton(
-              'Stop Work',
-              HugeIcons.strokeRoundedStop,
-              () => _stopWork(tp, finish: false),
+          // Timesheets were removed from the server while this timer ran:
+          // explain why it can't be saved and make discarding it obvious.
+          if (!canTime) ...[
+            _infoNote(
+              isDark,
+              'Timesheets unavailable',
+              'This server no longer has Timesheets, so the recorded time '
+                  "can't be saved. Discard the timer, or finish the task.",
             ),
+            const SizedBox(height: 12),
+          ],
+          _buttonPair(
+            canTime
+                ? _visitButton(
+                    'Stop Work',
+                    HugeIcons.strokeRoundedStop,
+                    () => _stopWork(tp, finish: false),
+                  )
+                : _visitButton(
+                    'Discard Timer',
+                    HugeIcons.strokeRoundedDelete02,
+                    () => _onDiscard(tp),
+                  ),
             _visitButton(
               'Finish Task',
               HugeIcons.strokeRoundedCheckmarkCircle02,
@@ -603,6 +712,21 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
               filled: false,
             ),
           ),
+          if (canTime)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: TextButton(
+                onPressed: () => _onDiscard(tp),
+                child: Text(
+                  'Discard timer',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white54 : Colors.black45,
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     }
@@ -630,9 +754,11 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     );
   }
 
+  /// Builds the Odoo 17-19 timer area: a Start Timer button when no timer runs on this task,
+  /// otherwise a [TimerContainer] with pause/resume, discard and save controls.
   Widget _buildTimerSection(bool isDark, TimesheetProvider timerProv) {
     final isThisTaskTimerRunning =
-        timerProv.isTimerRunning && timerProv.activeTaskId == widget.task.id;
+        timerProv.isRunningOn(widget.task.id, shift: _onShift);
 
     if (!isThisTaskTimerRunning) {
       return Material(
@@ -666,14 +792,11 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                             key: ValueKey('spinner'),
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            ),
+                            child: MoboLoader(color: Colors.white),
                           )
                         : const HugeIcon(
                             key: ValueKey('play'),
-                            icon: HugeIcons.strokeRoundedPlay,
+                            icon: HugeIcons.strokeRoundedPlayCircle,
                             color: Colors.white,
                             size: 22,
                           ),
@@ -684,13 +807,12 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                     transitionBuilder: (child, anim) =>
                         FadeTransition(opacity: anim, child: child),
                     child: Text(
-                      _isStarting ? 'STARTING...' : 'START TIMER',
+                      _isStarting ? 'Starting...' : 'Start Timer',
                       key: ValueKey(_isStarting),
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w700,
                         fontSize: 15,
-                        letterSpacing: 0.5,
                       ),
                     ),
                   ),
@@ -728,13 +850,15 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   /// normally without re-triggering the enter/exit transition; it only
   /// animates when the mode itself actually changes.
   String _sectionMode(TaskModel task, TimesheetProvider tp) {
-    final runningHere = tp.isTimerRunning && tp.activeTaskId == task.id;
+    final runningHere = tp.isRunningOn(task.id, shift: _onShift);
     if (!FsmGateway.isPlanningCached) {
       return runningHere ? 'timer_running' : 'timer_idle';
     }
     if (_busyLabel != null) return 'busy';
     if (task.stageId != 3) return 'start_visit';
-    if (runningHere) return 'running';
+    if (runningHere) {
+      return task.displayTimesheetTimer ? 'running' : 'running_no_timesheets';
+    }
     return task.displayTimesheetTimer ? 'start_work_pair' : 'finish_only';
   }
 
@@ -766,22 +890,18 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     );
   }
 
-  /// Scoped to its own `Consumer` (not a blanket `context.watch` at the top
-  /// of `build`) so the timer's once-a-second tick only rebuilds this
-  /// bottom action area — not the whole card's title/address/schedule text
-  /// above it, none of which ever changes from a tick. That used to mean a
-  /// full-card rebuild every second while any timer ran.
   /// Round outlined icon button used for the customer's Call / Navigate.
   Widget _contactButton({
     required List<List<dynamic>> icon,
     required String tooltip,
     required bool isDark,
     required VoidCallback onTap,
+    required Color color,
   }) {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: primaryColor.withValues(alpha: isDark ? 0.18 : 0.08),
+        color: color.withValues(alpha: isDark ? 0.18 : 0.10),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -790,7 +910,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
             width: 42,
             height: 42,
             child: Center(
-              child: HugeIcon(icon: icon, color: primaryColor, size: 20),
+              child: HugeIcon(icon: icon, color: color, size: 20),
             ),
           ),
         ),
@@ -798,7 +918,20 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
     );
   }
 
-  Widget _buildActionSection(bool isDark, TaskModel task) {
+  /// Builds the bottom action area (visit workflow on Odoo 20, timer
+  /// otherwise), animated between modes. Collapses to nothing when there is no
+  /// action; [leadingDivider] adds a divider above it.
+  ///
+  /// Scoped to its own `Consumer` (not a blanket `context.watch` at the top
+  /// of `build`) so the timer's once-a-second tick only rebuilds this
+  /// bottom action area — not the whole card's title/address/schedule text
+  /// above it, none of which ever changes from a tick. That used to mean a
+  /// full-card rebuild every second while any timer ran.
+  Widget _buildActionSection(
+    bool isDark,
+    TaskModel task, {
+    bool leadingDivider = true,
+  }) {
     return Consumer<TimesheetProvider>(
       builder: (context, timerProv, _) {
         final section = FsmGateway.isPlanningCached
@@ -810,9 +943,11 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 16),
-            Divider(color: isDark ? Colors.grey[800] : Colors.grey[200]),
-            const SizedBox(height: 12),
+            if (leadingDivider) ...[
+              const SizedBox(height: 16),
+              Divider(color: isDark ? Colors.grey[800] : Colors.grey[200]),
+              const SizedBox(height: 12),
+            ],
             _animatedSection(task, timerProv, section),
           ],
         );
@@ -821,10 +956,15 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
   }
 
   @override
+  /// Builds the card; with [TaskInfoCard.actionsOnly] only the action area is returned.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
     final stageColor = widget.stageColor;
     final task = widget.task;
+
+    if (widget.actionsOnly) {
+      return _buildActionSection(isDark, task, leadingDivider: false);
+    }
 
     final cardBg = isDark ? AppColors.cardDark : Colors.white;
     final shadow = BoxShadow(
@@ -858,7 +998,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                 ),
               ),
               const SizedBox(width: 10),
-              if (task.stageName.isNotEmpty)
+              if (task.statusLabel.isNotEmpty)
                 Container(
                   decoration: BoxDecoration(
                     color: stageColor.withValues(alpha: 0.12),
@@ -869,7 +1009,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                     vertical: 6,
                   ),
                   child: Text(
-                    task.stageName,
+                    task.statusLabel,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -937,6 +1077,7 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                     icon: HugeIcons.strokeRoundedCall02,
                     tooltip: 'Call customer',
                     isDark: isDark,
+                    color: AppColors.statusBlue,
                     onTap: () =>
                         ContactLauncher.dial(context, task.partnerPhone),
                   ),
@@ -944,9 +1085,10 @@ class _TaskInfoCardState extends State<TaskInfoCard> {
                 if (task.partnerAddress.trim().isNotEmpty) ...[
                   const SizedBox(width: 8),
                   _contactButton(
-                    icon: HugeIcons.strokeRoundedNavigation03,
+                    icon: HugeIcons.strokeRoundedLocation01,
                     tooltip: 'Navigate with Google Maps',
                     isDark: isDark,
+                    color: AppColors.statusRed,
                     onTap: () =>
                         ContactLauncher.navigate(context, task.partnerAddress),
                   ),

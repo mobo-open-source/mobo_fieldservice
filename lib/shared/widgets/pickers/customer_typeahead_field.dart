@@ -32,17 +32,22 @@ class CustomerTypeaheadField extends StatefulWidget {
       _CustomerTypeaheadFieldState();
 }
 
+/// State for [CustomerTypeaheadField]; holds the server URL and session cookie
+/// needed to load customer avatars.
 class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
   final _service = TaskService();
   String _serverUrl = '';
   String _sessionCookie = '';
 
+  /// Starts loading the current Odoo session for avatar requests.
   @override
   void initState() {
     super.initState();
     _initSession();
   }
 
+  /// Reads the current session and stores its normalised server URL and session
+  /// id, used to build authenticated avatar image requests.
   Future<void> _initSession() async {
     final session = await OdooSessionManager.getCurrentSession();
     if (!mounted || session == null) return;
@@ -52,12 +57,17 @@ class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
     });
   }
 
+  /// Returns the URL of the avatar image of the customer (partner) with [id].
   String _customerImageUrl(int id) =>
       '$_serverUrl/web/image/res.partner/$id/image_128';
 
+  /// The session cookie header for avatar requests (empty before the session
+  /// is loaded).
   Map<String, String> get _imageHeaders =>
       _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
 
+  /// Builds a circular avatar for [customer], falling back to a tinted initial
+  /// when the image cannot be loaded.
   Widget _avatar(Map<String, dynamic> customer, {double radius = 11}) {
     final name = customer['name']?.toString() ?? '';
     return CachedNetworkImage(
@@ -79,6 +89,8 @@ class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
     );
   }
 
+  /// Builds the [MoboTypeaheadField] wired to customer search, avatars and
+  /// compare-by-id selection.
   @override
   Widget build(BuildContext context) {
     return MoboTypeaheadField<Map<String, dynamic>>(
@@ -108,6 +120,7 @@ class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
   }
 }
 
+/// Suggestion row for one customer: avatar, name and phone (when set).
 class _CustomerTile extends StatelessWidget {
   final Map<String, dynamic> customer;
   final bool isDark;
@@ -121,6 +134,7 @@ class _CustomerTile extends StatelessWidget {
     required this.imageHeaders,
   });
 
+  /// Builds the list tile, treating non-string values (Odoo's `false`) as empty.
   @override
   Widget build(BuildContext context) {
     // Odoo returns `false` (not null) for an empty field, so a plain

@@ -1,4 +1,6 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
 
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -49,6 +51,8 @@ class MoboTypeaheadField<T> extends StatefulWidget {
   State<MoboTypeaheadField<T>> createState() => _MoboTypeaheadFieldState<T>();
 }
 
+/// State for [MoboTypeaheadField]; owns the text, focus and suggestions
+/// controllers and keeps the displayed text in sync with the selected item.
 class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
   final _ctrl = TextEditingController();
   final _focusNode = FocusNode();
@@ -69,6 +73,7 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
   // the clear (×) button explicitly asks for a fresh list.
   List<T>? _cachedFullList;
 
+  /// Shows the initial selection's text and starts listening for focus changes.
   @override
   void initState() {
     super.initState();
@@ -76,6 +81,8 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     _focusNode.addListener(_handleFocusChange);
   }
 
+  /// Re-syncs the displayed text when the parent supplies a different
+  /// selection.
   @override
   void didUpdateWidget(MoboTypeaheadField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -84,6 +91,8 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     }
   }
 
+  /// Restores the last valid text when the field loses focus without a new
+  /// selection having been made.
   void _handleFocusChange() {
     // Field lost focus without a new selection being made (e.g. the user
     // typed to search, then tapped away) — snap back to the real value
@@ -93,6 +102,8 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     }
   }
 
+  /// Sets the field text (and the remembered valid text) to the display text of
+  /// [item], or to an empty string when null.
   void _syncText(T? item) {
     final text = item != null ? widget.displayText(item) : '';
     _ctrl.text = text;
@@ -124,6 +135,11 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     super.dispose();
   }
 
+  /// Returns the suggestions for [pattern] with the current selection first.
+  ///
+  /// A pattern equal to the selected item's own text means the user merely
+  /// tapped the filled field, so the cached full list (fetched once with an
+  /// empty query) is returned instead of a filtered one.
   Future<List<T>> _search(String pattern) async {
     final term = pattern.trim().toLowerCase();
     final selectedText = widget.selectedItem != null
@@ -141,6 +157,8 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     return _withSelectedFirst(results);
   }
 
+  /// Whether [a] and [b] are the same item, using [MoboTypeaheadField.compareFn]
+  /// when provided and `==` otherwise.
   bool _isSameItem(T a, T b) =>
       widget.compareFn != null ? widget.compareFn!(a, b) : a == b;
 
@@ -162,11 +180,15 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
     return reordered;
   }
 
+  /// Borderless rounded input border used for every field state.
   static final OutlineInputBorder _noBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
     borderSide: BorderSide.none,
   );
 
+  /// Builds the [TypeAheadField] inside a rounded filled (or outlined) container,
+  /// with a loading prefix, a leading icon or avatar, a clear button when an
+  /// item is selected, and a styled suggestions popup.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
@@ -236,8 +258,7 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
                     child: SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: primaryColor),
+                      child: MoboLoader(color: primaryColor),
                     ),
                   )
                 : (selected && widget.selectedLeadingBuilder != null
@@ -253,8 +274,13 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
                         size: 17,
                         color: isDark ? Colors.white38 : Colors.black45),
                   )
-                : Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 20, color: isDark ? Colors.white38 : Colors.black38),
+                : Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Center(widthFactor: 1, heightFactor: 1, child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedArrowDown01,
+                        size: 18,
+                        color: isDark ? Colors.grey[400]! : Colors.grey[600]!)),
+                  ),
           ),
         ),
       ),
@@ -288,7 +314,7 @@ class _MoboTypeaheadFieldState<T> extends State<MoboTypeaheadField<T>> {
           child: SizedBox(
             width: 20,
             height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2, color: primaryColor),
+            child: MoboLoader(color: primaryColor),
           ),
         ),
       ),

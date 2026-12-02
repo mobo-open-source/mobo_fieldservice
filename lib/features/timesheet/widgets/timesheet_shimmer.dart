@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Loading skeleton for the timesheet list: eight shimmering card placeholders.
 class TimesheetShimmerList extends StatelessWidget {
   final bool isDark;
 
   const TimesheetShimmerList({super.key, required this.isDark});
 
+  /// Builds the placeholder list using theme-aware shimmer colours.
   @override
   Widget build(BuildContext context) {
     final base = isDark ? AppColors.elevatedDark : AppColors.dividerLight;

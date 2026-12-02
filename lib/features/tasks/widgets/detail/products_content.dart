@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,8 +19,13 @@ import 'task_section_widgets.dart';
 import 'package:mobo_feild_service/shared/widgets/pickers/product_typeahead_field.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
 
+/// Body of the task detail "Products" tab.
+/// Lists the materials (product lines) added to the task or visit with editable
+/// quantities and delete actions, and offers adding products and, on Odoo 20, a travel fee.
 class ProductsContent extends StatefulWidget {
+  /// Task (or planning shift) whose product lines are listed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
 
   const ProductsContent({
@@ -32,12 +38,19 @@ class ProductsContent extends StatefulWidget {
   State<ProductsContent> createState() => _ProductsContentState();
 }
 
+/// State for [ProductsContent]: owns the loaded lines, travel-fee configuration and reload logic.
 class _ProductsContentState extends State<ProductsContent> {
+  /// Service used to read and write product lines.
   final _service = TaskProductService();
+  /// Product lines of the task, or null until loaded.
   List<TaskProductLine>? _lines;
+  /// True while the lines are loading (shows the skeleton).
   bool _loading = true;
+  /// Error message when loading failed, otherwise null.
   String? _error;
+  /// Travel-fee product configuration, or null when travel fees are not set up.
   TravelFeeConfig? _travel;
+  /// Currency symbol prefixed to money amounts.
   String _currency = '';
 
   @override
@@ -47,6 +60,7 @@ class _ProductsContentState extends State<ProductsContent> {
     _loadTravel();
   }
 
+  /// Loads the travel-fee configuration and currency symbol; leaves the travel section hidden when not configured.
   Future<void> _loadTravel() async {
     final cfg = await _service.fetchTravelFeeConfig();
     if (cfg == null) return;
@@ -59,6 +73,7 @@ class _ProductsContentState extends State<ProductsContent> {
     }
   }
 
+  /// Opens the travel-fee sheet unless the fee is already on the task, and reloads the lines after it was added.
   Future<void> _showTravelFeeSheet() async {
     final cfg = _travel;
     if (cfg == null) return;
@@ -94,6 +109,7 @@ class _ProductsContentState extends State<ProductsContent> {
     }
   }
 
+  /// Opens the Add Product sheet and reloads the lines silently if a product was added.
   Future<void> _showAddSheet() async {
     final added = await showModalBottomSheet<bool>(
       context: context,
@@ -111,6 +127,7 @@ class _ProductsContentState extends State<ProductsContent> {
     if (added == true) _load(silent: true);
   }
 
+  /// Asks for confirmation, then removes [line] from the task and reloads the list.
   Future<void> _deleteLine(TaskProductLine line) async {
 
     final confirm = await CommonDialog.confirm(
@@ -134,6 +151,8 @@ class _ProductsContentState extends State<ProductsContent> {
   }
 
   @override
+  /// Builds the add header, then the product table (or empty card) and the travel-fee section.
+  /// Shows a skeleton while loading and a retry view when loading failed.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
 
@@ -187,7 +206,7 @@ class _ProductsContentState extends State<ProductsContent> {
           isDark: isDark,
         ),
 
-        /// ── Empty state / table (height + content change smoothly) ──
+        // ── Empty state / table (height + content change smoothly) ──
         SmoothSize(
           stateKey: lines.isEmpty,
           child: Column(
@@ -201,7 +220,7 @@ class _ProductsContentState extends State<ProductsContent> {
             isDark: isDark,
           )
         else ...[
-          /// ── Table ──────────────────────────────────────────────────
+          // ── Table ──────────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
             child: _ProductTable(
@@ -227,7 +246,7 @@ class _ProductsContentState extends State<ProductsContent> {
           ),
         ),
 
-        /// ── Travel fee (Odoo 20) ────────────────────────────────────
+        // ── Travel fee (Odoo 20) ────────────────────────────────────
         SmoothSize(
           stateKey: hasTravelFee
               ? 'added'
@@ -240,6 +259,7 @@ class _ProductsContentState extends State<ProductsContent> {
     );
   }
 
+  /// Formats [v] with two decimals prefixed by the currency symbol.
   String _money(double v) => '$_currency${v.toStringAsFixed(2)}';
 
   /// The travel-fee entry point: an "Add" card, or an info note when the
@@ -352,16 +372,21 @@ class _ProductsContentState extends State<ProductsContent> {
 
 }
 
-/// ── Table ──────────────────────────────────────────────────────────────────────
+// ── Table ──────────────────────────────────────────────────────────────────────
 
+/// Bordered table listing product lines with a header row and one [_ProductRow] per line.
 class _ProductTable extends StatelessWidget {
+  /// Lines to display, in order.
   final List<TaskProductLine> lines;
 
   /// Rows for this product (the travel fee) show their quantity as plain
   /// text: it can be removed, but its quantity can't be changed.
   final int? fixedQtyProductId;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Called with the line whose delete icon was tapped.
   final ValueChanged<TaskProductLine> onDelete;
+  /// Persists a new quantity for a line; resolves to false when saving failed.
   final Future<bool> Function(int lineId, double qty) onQtyChanged;
 
   const _ProductTable({
@@ -373,6 +398,7 @@ class _ProductTable extends StatelessWidget {
   });
 
   @override
+  /// Builds the header row followed by the rows separated by dividers; new rows fade in.
   Widget build(BuildContext context) {
     final headerBg = isDark ? AppColors.elevatedDark : const Color(0xFFF8F9FA);
     final borderColor = isDark ? Colors.grey[700]! : Colors.grey[300]!;
@@ -391,7 +417,7 @@ class _ProductTable extends StatelessWidget {
         ),
         child: Column(
           children: [
-            /// Header
+            // Header
             Container(
               color: headerBg,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -436,13 +462,18 @@ class _ProductTable extends StatelessWidget {
   }
 }
 
+/// One product line: name, quantity stepper (or fixed quantity), subtotal and delete icon.
 class _ProductRow extends StatefulWidget {
+  /// Product line shown in this row.
   final TaskProductLine line;
+  /// Whether the dark theme colours are used.
   final bool isDark;
 
   /// No quantity stepper: show the quantity as text (travel fee).
   final bool fixedQty;
+  /// Called when the delete icon is tapped.
   final VoidCallback onDelete;
+  /// Persists a new quantity for this line; resolves to false when saving failed.
   final Future<bool> Function(double qty) onQtyChanged;
 
   const _ProductRow({
@@ -457,8 +488,11 @@ class _ProductRow extends StatefulWidget {
   State<_ProductRow> createState() => _ProductRowState();
 }
 
+/// State for [_ProductRow]: keeps the optimistic quantity while it is saved.
 class _ProductRowState extends State<_ProductRow> {
+  /// Quantity currently displayed (updated optimistically, reverted if saving fails).
   late double _qty;
+  /// True while a quantity change is being saved (shows a spinner).
   bool _updating = false;
 
   @override
@@ -467,18 +501,21 @@ class _ProductRowState extends State<_ProductRow> {
     _qty = widget.line.qty;
   }
 
+  /// Changes the quantity by [delta] (minimum 1) and saves it.
+  /// The new value is shown immediately and reverted if the server rejects it.
   Future<void> _changeQty(double delta) async {
     final newQty = _qty + delta;
-    if (newQty < 1) return; /// minimum qty is 1
+    if (newQty < 1) return; // minimum qty is 1
     setState(() { _qty = newQty; _updating = true; });
     final ok = await widget.onQtyChanged(newQty);
     if (mounted) setState(() => _updating = false);
     if (!ok && mounted) {
-      setState(() => _qty = widget.line.qty); /// revert on failure
+      setState(() => _qty = widget.line.qty); // revert on failure
     }
   }
 
   @override
+  /// Builds the row; the subtotal is computed locally as quantity times unit price.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
     final line = widget.line;
@@ -489,7 +526,7 @@ class _ProductRowState extends State<_ProductRow> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          /// Product name + uom
+          // Product name + uom
           Expanded(
             flex: 5,
             child: Column(
@@ -544,7 +581,7 @@ class _ProductRowState extends State<_ProductRow> {
                     child: SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: primaryColor),
+                      child: MoboLoader(color: primaryColor),
                     ),
                   )
                 : Row(
@@ -579,7 +616,7 @@ class _ProductRowState extends State<_ProductRow> {
                     ],
                   ),
           ),
-          /// Subtotal
+          // Subtotal
           Expanded(
             flex: 3,
             child: Text(
@@ -592,16 +629,17 @@ class _ProductRowState extends State<_ProductRow> {
               textAlign: TextAlign.center,
             ),
           ),
-          /// Delete
-          GestureDetector(
+          // Delete
+          InkWell(
             onTap: widget.onDelete,
-            child: Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: AppColors.statusRed.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: HugeIcon(
+                icon: HugeIcons.strokeRoundedDelete02,
+                size: 20,
+                color: AppColors.statusRed,
               ),
-              child: const Icon(Icons.delete_outline_rounded, size: 14, color: AppColors.statusRed),
             ),
           ),
         ],
@@ -609,14 +647,21 @@ class _ProductRowState extends State<_ProductRow> {
     );
   }
 
+  /// Formats [v] without decimals when it is a whole number, otherwise with two.
   String _fmtNum(double v) => v == v.truncateToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 }
 
+/// Small square plus/minus button used in the quantity stepper.
 class _StepBtn extends StatelessWidget {
+  /// Icon shown in the button.
   final IconData icon;
+  /// Whether the button reacts to taps; disabled buttons are drawn muted.
   final bool enabled;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Border colour of the button.
   final Color borderColor;
+  /// Called when an enabled button is tapped.
   final VoidCallback onTap;
 
   const _StepBtn({
@@ -653,11 +698,15 @@ class _StepBtn extends StatelessWidget {
   }
 }
 
-/// ── Add / Edit bottom sheet ────────────────────────────────────────────────────
+// ── Add / Edit bottom sheet ────────────────────────────────────────────────────
 
+/// Bottom sheet form to add a product line: product search or barcode scan, quantity and a price preview.
 class _ProductBottomSheet extends StatefulWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Service used to search products and create the line.
   final TaskProductService service;
+  /// Task (or shift) the product line is added to.
   final int taskId;
 
   /// Odoo 20: the visit is under warranty, so materials are added at price 0.
@@ -674,16 +723,26 @@ class _ProductBottomSheet extends StatefulWidget {
   State<_ProductBottomSheet> createState() => _ProductBottomSheetState();
 }
 
+/// State for [_ProductBottomSheet]: selected product, quantity and scan status.
 class _ProductBottomSheetState extends State<_ProductBottomSheet> {
+  /// Controller for the quantity field (starts at 1).
   final _qtyCtrl = TextEditingController();
 
+  /// Product currently chosen, or null.
   ProductSuggestion? _selectedProduct;
+  /// True while the line is being created.
   bool _saving = false;
+  /// True while a scanned barcode is being looked up.
   bool _scanning = false;
+  /// Message shown when a scanned barcode matches no product or the lookup failed.
   String? _scanMessage; // shown when a scanned code finds nothing
+  /// List price of the selected product, sent as the line's unit price.
   double _price = 0.0;
+  /// Odoo server base URL (no trailing slash), used to build product image URLs.
   String _serverUrl = '';
+  /// Session id sent as a cookie when loading product images.
   String _sessionCookie = '';
+  /// Currency symbol prefixed to money amounts.
   String _currency = '';
 
   @override
@@ -702,6 +761,7 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     super.dispose();
   }
 
+  /// Reads the current session so product images can be loaded with authentication.
   Future<void> _initSession() async {
     final session = await OdooSessionManager.getCurrentSession();
     if (!mounted) return;
@@ -713,20 +773,27 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     }
   }
 
+  /// Returns the URL of the thumbnail of product [id].
   String _productImageUrl(int id) => '$_serverUrl/web/image/product.product/$id/image_128';
+  /// HTTP headers (session cookie) required to fetch product images.
   Map<String, String> get _imageHeaders =>
       _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
 
+  /// Quantity typed in the field, or 0 when it is empty or not a number.
   double get _qty => double.tryParse(_qtyCtrl.text.trim()) ?? 0;
 
+  /// Formats [v] without decimals when it is a whole number.
   String _fmtQty(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
+  /// Adds [delta] to the quantity, clamped between 0 and 99999, and updates the field.
   void _stepQty(double delta) {
     final next = (_qty + delta).clamp(0, 99999).toDouble();
     setState(() => _qtyCtrl.text = _fmtQty(next));
   }
 
+  /// Opens the barcode scanner and selects the product matching the scanned code.
+  /// Shows a message when no product matches or the lookup fails.
   Future<void> _scan() async {
     if (_scanning) return;
     FocusScope.of(context).unfocus();
@@ -758,6 +825,8 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     }
   }
 
+  /// Validates the selection and quantity, then creates the product line.
+  /// Closes the sheet with `true` on success, otherwise shows an error snackbar.
   Future<void> _save() async {
     final product = _selectedProduct;
     if (product == null) {
@@ -790,6 +859,7 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     }
   }
 
+  /// Builds an upper-case field label, with a red asterisk when [required].
   Widget _label(String text, bool isDark, {bool required = false}) {
     return Text.rich(
       TextSpan(
@@ -811,8 +881,10 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     );
   }
 
+  /// Formats [v] with two decimals prefixed by the currency symbol.
   String _money(double v) => '$_currency${v.toStringAsFixed(2)}';
 
+  /// Builds an outlined quick-quantity button labelled [label] that runs [onTap].
   Widget _quickChip(String label, VoidCallback onTap, bool isDark) {
     return Expanded(
       child: OutlinedButton(
@@ -830,6 +902,8 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
     );
   }
 
+  /// Builds the card showing the unit price of [p] and the total for [qty].
+  /// The unit price is shown as zero when the visit is under warranty.
   Widget _priceCard(ProductSuggestion p, double qty, bool isDark) {
     final muted = isDark ? Colors.white54 : const Color(0xFF6B7280);
     final unit = widget.underWarranty ? 0.0 : p.listPrice;
@@ -935,10 +1009,7 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
                 ? SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: primaryColor,
-                    ),
+                    child: MoboLoader(color: primaryColor),
                   )
                 : (iconData != null
                     ? Icon(iconData, color: color, size: 26)
@@ -950,6 +1021,8 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
   }
 
   @override
+  /// Builds the sheet: product picker with scan button, quantity stepper, quick chips,
+  /// price card and the Add Product button.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
     final textColor = isDark ? Colors.white : Colors.black87;
@@ -1180,10 +1253,7 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                      child: MoboLoader(color: Colors.white),
                     )
                   : const HugeIcon(
                       icon: HugeIcons.strokeRoundedAdd01,
@@ -1213,13 +1283,20 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
   }
 }
 
-/// ── Travel fee sheet ───────────────────────────────────────────────────────────
+// ── Travel fee sheet ───────────────────────────────────────────────────────────
 
+/// Bottom sheet to add the configured travel-fee product to a visit.
+/// Asks for a distance when the fee is charged per kilometre, otherwise adds a fixed fee.
 class _TravelFeeSheet extends StatefulWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Service used to create the travel-fee line.
   final TaskProductService service;
+  /// Id of the planning shift (visit) the fee is added to.
   final int slotId;
+  /// Travel-fee product, price and pricing mode.
   final TravelFeeConfig config;
+  /// Currency symbol prefixed to money amounts.
   final String currency;
 
   const _TravelFeeSheet({
@@ -1234,8 +1311,11 @@ class _TravelFeeSheet extends StatefulWidget {
   State<_TravelFeeSheet> createState() => _TravelFeeSheetState();
 }
 
+/// State for [_TravelFeeSheet]: the distance field and saving flag.
 class _TravelFeeSheetState extends State<_TravelFeeSheet> {
+  /// Controller for the distance (km) field.
   final _qtyCtrl = TextEditingController(text: '1');
+  /// True while the fee is being added.
   bool _saving = false;
 
   @override
@@ -1244,12 +1324,15 @@ class _TravelFeeSheetState extends State<_TravelFeeSheet> {
     super.dispose();
   }
 
+  /// Quantity to charge: the typed distance for per-distance fees, always 1 for a fixed fee.
   double get _qty => widget.config.perDistance
       ? (double.tryParse(_qtyCtrl.text.trim()) ?? 0)
       : 1;
 
+  /// Formats [v] with two decimals prefixed by the currency symbol.
   String _money(double v) => '${widget.currency}${v.toStringAsFixed(2)}';
 
+  /// Adds the travel fee to the visit and closes the sheet with `true`, or shows the error.
   Future<void> _save() async {
     setState(() => _saving = true);
     final error = await widget.service.addTravelFee(
@@ -1267,6 +1350,7 @@ class _TravelFeeSheetState extends State<_TravelFeeSheet> {
   }
 
   @override
+  /// Builds the sheet: fee summary, optional distance field, animated total and the add button.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
     final cfg = widget.config;
@@ -1411,10 +1495,7 @@ class _TravelFeeSheetState extends State<_TravelFeeSheet> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                      child: MoboLoader(color: Colors.white),
                     )
                   : const HugeIcon(
                       icon: HugeIcons.strokeRoundedAdd01,
@@ -1444,13 +1525,16 @@ class _TravelFeeSheetState extends State<_TravelFeeSheet> {
   }
 }
 
-/// ── Shimmer ────────────────────────────────────────────────────────────────────
+// ── Shimmer ────────────────────────────────────────────────────────────────────
 
+/// Skeleton shown while the products tab loads, mimicking the table.
 class _ProductsShimmer extends StatelessWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const _ProductsShimmer({required this.isDark});
 
   @override
+  /// Builds the placeholder header and rows inside a [Shimmer].
   Widget build(BuildContext context) {
     final base = isDark ? AppColors.shimmerBaseDark : const Color(0xFFE8E8EC);
     final highlight = isDark ? AppColors.shimmerHighDark : AppColors.inputFillLight;

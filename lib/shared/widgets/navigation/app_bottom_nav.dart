@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_snake_navigationbar/flutter_snake_navigationbar.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
+import 'package:mobo_feild_service/core/services/fsm_gateway.dart';
 
 /// Shared between [AppBottomNav] (portrait) and [AppNavigationRail]
 /// (landscape) so the two layouts can never drift out of sync on which
@@ -14,6 +15,17 @@ const _navItems = [
   (icon: HugeIcons.strokeRoundedClock01,           label: 'Timesheet'),
 ];
 
+/// Unselected tab ink. [SnakeNavigationBar]'s indicator style draws every
+/// unselected tab at 60% opacity, so near-black comes out as the dark grey
+/// the other Mobo apps' bars show (the old #939BA6 hint grey read as
+/// washed-out at that opacity).
+Color _unselectedInk(bool isDark) => isDark ? Colors.grey[400]! : Colors.black;
+
+/// Portrait bottom navigation bar with the app's five main tabs (Dashboard,
+/// Task, Assignees, Map, Timesheet) and an animated "snake" indicator.
+///
+/// [currentIndex] is the selected tab and [onTabSelected] is called with the
+/// tapped index. The Task tab's label follows [FsmGateway.planningNotifier].
 class AppBottomNav extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTabSelected;
@@ -26,8 +38,25 @@ class AppBottomNav extends StatelessWidget {
 
   static const _items = _navItems;
 
+  /// The tab's label. On Odoo 20 a visit is a shift, so the Task tab
+  /// ([index] 1) reads "Shift" there; every other version keeps "Task".
+  static String labelFor(int index, {required bool planning}) =>
+      index == 1 && planning ? 'Shift' : _navItems[index].label;
+
+  /// Rebuilds the bar whenever planning-mode detection changes, because it
+  /// finishes after the bar is first built.
   @override
   Widget build(BuildContext context) {
+    // Detection finishes after this bar is first built: follow it.
+    return ValueListenableBuilder<bool>(
+      valueListenable: FsmGateway.planningNotifier,
+      builder: (context, planning, _) => _bar(context, planning),
+    );
+  }
+
+  /// Builds the [SnakeNavigationBar]; [planning] selects the "Shift" label for
+  /// the Task tab.
+  Widget _bar(BuildContext context, bool planning) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = AppColors.card(isDark);
 
@@ -41,7 +70,7 @@ class AppBottomNav extends StatelessWidget {
       backgroundColor: bgColor,
       snakeViewColor: AppColors.primary,
       selectedItemColor: AppColors.primary,
-      unselectedItemColor: isDark ? Colors.white38 : AppColors.textHint,
+      unselectedItemColor: _unselectedInk(isDark),
 
       selectedLabelStyle: Theme.of(context).textTheme.bodySmall!.copyWith(
             fontWeight: FontWeight.w700,
@@ -61,12 +90,10 @@ class AppBottomNav extends StatelessWidget {
         return BottomNavigationBarItem(
           icon: HugeIcon(
             icon: e.icon,
-            color: isActive
-                ? AppColors.primary
-                : (isDark ? Colors.white38 : AppColors.textHint),
+            color: isActive ? AppColors.primary : _unselectedInk(isDark),
             size: 26,
           ),
-          label: e.label,
+          label: labelFor(i, planning: planning),
         );
       }),
     );
@@ -96,6 +123,8 @@ class AppNavigationRail extends StatefulWidget {
   State<AppNavigationRail> createState() => _AppNavigationRailState();
 }
 
+/// State for [AppNavigationRail]; tracks the animated indicator's position
+/// and length along the rail.
 class _AppNavigationRailState extends State<AppNavigationRail> {
   // Matches flutter_snake_navigationbar's SnakeView defaults, so the
   // landscape indicator feels like the same component as the portrait bar.
@@ -108,6 +137,7 @@ class _AppNavigationRailState extends State<AppNavigationRail> {
   late double _indicatorTop;
   late double _indicatorSpan;
 
+  /// Places the indicator on the initially selected tile.
   @override
   void initState() {
     super.initState();
@@ -115,6 +145,7 @@ class _AppNavigationRailState extends State<AppNavigationRail> {
     _indicatorSpan = _itemExtent;
   }
 
+  /// Animates the indicator to the new tile when the selected tab changes.
   @override
   void didUpdateWidget(covariant AppNavigationRail oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -144,10 +175,13 @@ class _AppNavigationRailState extends State<AppNavigationRail> {
     });
   }
 
+  /// Builds the 72px wide rail: the sliding indicator behind a column of icon
+  /// tiles.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unselectedColor = isDark ? Colors.white38 : AppColors.textHint;
+    // The rail has no built-in fade, so apply the bar's 60% here to match.
+    final unselectedColor = _unselectedInk(isDark).withValues(alpha: 0.6);
 
     return Container(
       width: 72,
@@ -183,6 +217,8 @@ class _AppNavigationRailState extends State<AppNavigationRail> {
     );
   }
 
+  /// Builds the tappable icon tile for tab [index], coloured as active or with
+  /// [unselectedColor].
   Widget _railTile(int index, Color unselectedColor) {
     final item = _navItems[index];
     final isActive = index == widget.currentIndex;

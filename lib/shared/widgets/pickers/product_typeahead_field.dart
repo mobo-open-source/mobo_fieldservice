@@ -10,13 +10,21 @@ import 'mobo_typeahead_field.dart';
 
 /// Product search field — thin wrapper around [MoboTypeaheadField].
 class ProductTypeaheadField extends StatelessWidget {
+  /// Service used to query products matching the typed text.
   final TaskProductService service;
+  /// Currently selected product, or null when nothing is chosen.
   final ProductSuggestion? selectedProduct;
+  /// Called when the user picks a product or clears the selection.
   final ValueChanged<ProductSuggestion?> onChanged;
+  /// Builds the image URL for the product with the given id.
   final String Function(int id) imageUrlBuilder;
+  /// HTTP headers (e.g. session cookie) sent when loading product images.
   final Map<String, String> imageHeaders;
+  /// Whether to render with the dark-theme colours.
   final bool isDark;
+  /// Placeholder shown while no product is selected.
   final String hintText;
+  /// Whether the field is drawn with an outline instead of a filled background.
   final bool outlined;
 
   const ProductTypeaheadField({
@@ -31,16 +39,22 @@ class ProductTypeaheadField extends StatelessWidget {
     this.outlined = false,
   });
 
+  /// Returns products matching [pattern], trimmed of surrounding whitespace.
   Future<List<ProductSuggestion>> _search(String pattern) =>
       service.searchProducts(pattern.trim());
 
+  /// Builds the circular product image of the given [radius].
+  ///
+  /// Falls back to a tinted avatar with the product's first letter if the image
+  /// fails to load.
   Widget _avatar(ProductSuggestion product, {double radius = 12}) {
     return CachedNetworkImage(
       fadeInDuration: Motion.standard,
       fadeOutDuration: Motion.quick,
       imageUrl: imageUrlBuilder(product.id),
       httpHeaders: imageHeaders,
-      imageBuilder: (ctx, img) => CircleAvatar(radius: radius, backgroundImage: img),
+      imageBuilder: (ctx, img) =>
+          CircleAvatar(radius: radius, backgroundImage: img),
       placeholder: (ctx, url) => CircleAvatar(radius: radius),
       errorWidget: (ctx, url, err) => CircleAvatar(
         radius: radius,
@@ -48,7 +62,10 @@ class ProductTypeaheadField extends StatelessWidget {
         child: Text(
           product.name.isNotEmpty ? product.name[0].toUpperCase() : '?',
           style: TextStyle(
-              fontSize: radius - 2, fontWeight: FontWeight.w700, color: primaryColor),
+            fontSize: radius - 2,
+            fontWeight: FontWeight.w700,
+            color: primaryColor,
+          ),
         ),
       ),
     );
@@ -67,8 +84,11 @@ class ProductTypeaheadField extends StatelessWidget {
       displayText: (p) => p.name,
       compareFn: (a, b) => a.id == b.id,
       suggestionsCallback: _search,
-      unselectedLeadingIcon: Icon(Icons.inventory_2_outlined,
-          size: 17, color: isDark ? Colors.white38 : Colors.black38),
+      unselectedLeadingIcon: Icon(
+        Icons.inventory_2_outlined,
+        size: 17,
+        color: isDark ? Colors.white38 : Colors.black38,
+      ),
       selectedLeadingBuilder: (product) =>
           Padding(padding: const EdgeInsets.all(9), child: _avatar(product)),
       itemBuilder: (ctx, product) => _ProductTile(
@@ -81,10 +101,15 @@ class ProductTypeaheadField extends StatelessWidget {
   }
 }
 
+/// One row in the suggestion list: product image, name, unit of measure and list price.
 class _ProductTile extends StatelessWidget {
+  /// Product suggestion rendered by this tile.
   final ProductSuggestion product;
+  /// Whether to render with the dark-theme colours.
   final bool isDark;
+  /// URL of the product image shown as the leading avatar.
   final String imageUrl;
+  /// HTTP headers sent when loading [imageUrl].
   final Map<String, String> imageHeaders;
 
   const _ProductTile({
@@ -96,14 +121,16 @@ class _ProductTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = product.name.isNotEmpty ? product.name[0].toUpperCase() : '?';
+    final initial = product.name.isNotEmpty
+        ? product.name[0].toUpperCase()
+        : '?';
 
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: CachedNetworkImage(
-      fadeInDuration: Motion.standard,
-      fadeOutDuration: Motion.quick,
+        fadeInDuration: Motion.standard,
+        fadeOutDuration: Motion.quick,
         imageUrl: imageUrl,
         httpHeaders: imageHeaders,
         width: 28,
@@ -121,30 +148,41 @@ class _ProductTile extends StatelessWidget {
           child: Text(
             initial,
             style: const TextStyle(
-                fontSize: 11, fontWeight: FontWeight.w700, color: primaryColor),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: primaryColor,
+            ),
           ),
         ),
       ),
       title: Text(
         product.name,
-        maxLines: 1,
+        // Two lines: the variant ("White, XS") is the end of the name, and
+        // is what tells the variants of one product apart.
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: isDark ? Colors.white : Colors.black87),
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: isDark ? Colors.white : Colors.black87,
+        ),
       ),
       subtitle: product.uomName.isNotEmpty
-          ? Text(product.uomName,
+          ? Text(
+              product.uomName,
               style: TextStyle(
-                  fontSize: 11, color: isDark ? Colors.white38 : Colors.black38))
+                fontSize: 11,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            )
           : null,
       trailing: Text(
         product.listPrice.toStringAsFixed(2),
         style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white54 : Colors.black54),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isDark ? Colors.white54 : Colors.black54,
+        ),
       ),
     );
   }

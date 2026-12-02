@@ -41,6 +41,7 @@ class MoboSelectorField extends StatelessWidget {
     this.onChipRemove,
   });
 
+  /// Builds the label stacked above the tappable selector box.
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -53,6 +54,7 @@ class MoboSelectorField extends StatelessWidget {
     );
   }
 
+  /// Builds the field label, followed by a red asterisk when [isRequired].
   Widget _buildLabel() {
     return Text.rich(
       TextSpan(
@@ -77,6 +79,9 @@ class MoboSelectorField extends StatelessWidget {
     );
   }
 
+  /// Builds the tappable box: optional prefix icon, then either the removable
+  /// [chips] or [displayValue] (falling back to an italic [hintText]), and an
+  /// optional chevron.
   Widget _buildSelector() {
     final hasChips = chips != null && chips!.isNotEmpty;
     return InkWell(

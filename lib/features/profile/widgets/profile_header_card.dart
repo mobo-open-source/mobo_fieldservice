@@ -6,13 +6,25 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 
 import '../../../shared/widgets/avatars/initials_avatar.dart';
 
+/// Primary-coloured banner at the top of the profile screen showing the user's
+/// avatar, name and email.
+///
+/// When [onTap] is provided the whole card becomes tappable and shows a trailing
+/// chevron; an optional camera badge on the avatar triggers [onCameraPressed].
 class ProfileHeaderCard extends StatelessWidget {
+  /// Display name shown in bold (up to two lines) and used for the initials fallback.
   final String name;
+  /// Email address shown under the name; hidden when empty.
   final String email;
+  /// Optional job title. Accepted for callers but not currently rendered.
   final String? jobFunction;
+  /// Raw image bytes of the profile photo, or null to show initials.
   final Uint8List? avatar;
+  /// Called when the camera badge on the avatar is tapped.
   final VoidCallback? onCameraPressed;
+  /// Called when the card is tapped; also controls whether the trailing chevron is shown.
   final VoidCallback? onTap;
+  /// Whether the camera badge may be displayed (it also needs [onCameraPressed]).
   final bool showCameraButton;
 
   /// Shows a shimmer circle in place of the photo (e.g. while a new photo
@@ -31,6 +43,8 @@ class ProfileHeaderCard extends StatelessWidget {
     this.isAvatarLoading = false,
   });
 
+  /// Builds the rounded banner with avatar, optional camera badge, name, email and
+  /// chevron, wrapped in a [GestureDetector] only when [onTap] is set.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

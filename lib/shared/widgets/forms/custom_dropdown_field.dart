@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Labelled single-select dropdown with the app's filled, rounded input look.
+///
+/// Shows [labelText] above the field (with a red asterisk when [isRequired])
+/// and lets the caller supply the menu [items], current [value] and
+/// [onChanged]/[validator] callbacks.
 class CustomDropdownField extends StatelessWidget {
   final String? value;
   final String labelText;
@@ -26,6 +32,7 @@ class CustomDropdownField extends StatelessWidget {
     super.key,
   });
 
+  /// Builds the label and the styled [DropdownButtonFormField].
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -96,6 +103,11 @@ class CustomDropdownField extends StatelessWidget {
             color: isDark ? Colors.white70 : const Color(0xff000000),
           ),
           dropdownColor: isDark ? AppColors.searchDark : Colors.white,
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowDown01,
+            size: 18,
+            color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
+          ),
           items: items,
           onChanged: onChanged,
           validator: validator,

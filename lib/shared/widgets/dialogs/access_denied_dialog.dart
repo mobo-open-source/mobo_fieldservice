@@ -1,4 +1,3 @@
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,9 +6,14 @@ import 'package:hugeicons/hugeicons.dart';
 import 'required_module_missing_dialog.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Why the user is denied access: a portal-type account, or a regular user
+/// without Field Service rights.
 enum AccessDeniedReason { portalUser, noFieldServiceAccess }
 
+/// Dialog telling the user their account cannot use the app, with a message
+/// chosen by [reason] and a Dismiss button.
 class AccessDeniedDialog extends StatelessWidget {
+  /// Selects the explanatory message; defaults to missing Field Service access.
   final AccessDeniedReason reason;
 
   const AccessDeniedDialog({
@@ -17,6 +21,8 @@ class AccessDeniedDialog extends StatelessWidget {
     this.reason = AccessDeniedReason.noFieldServiceAccess,
   });
 
+  /// Builds the card with a lock icon header, the reason-specific message and a
+  /// Dismiss button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -140,6 +146,12 @@ bool isAccessDeniedMessage(String errorMessage) {
       lower.contains('access denied');
 }
 
+/// Shows the dialog matching [errorMessage] and completes when it closes.
+///
+/// A message containing `module missing` opens the required-module dialog (with
+/// the prefix removed), `portal` opens the portal-user dialog and `access denied`
+/// opens the no-access dialog. Any other message shows nothing, because it is
+/// not an entitlement problem.
 Future<void> showAccessDeniedDialog(BuildContext context, String errorMessage) {
   final lower = errorMessage.toLowerCase();
 
@@ -171,14 +183,12 @@ Future<void> showAccessDeniedDialog(BuildContext context, String errorMessage) {
     );
   }
 
-  /// Anything else isn't an entitlement problem, so don't claim it is.
-  /// This used to fall through to "Your account does not have Field
-  /// Service access", which meant a purely local failure — most visibly
-  /// "Session not found. Please try again." when secure storage had no
-  /// saved password — was reported to the user as revoked Odoo access.
-  /// Callers already route to login / server setup for these, which is
-  /// the correct handling on its own.
-  log('access_denied_dialog: not an access problem, no dialog shown: '
-      '$errorMessage');
+  // Anything else isn't an entitlement problem, so don't claim it is.
+  // This used to fall through to "Your account does not have Field
+  // Service access", which meant a purely local failure — most visibly
+  // "Session not found. Please try again." when secure storage had no
+  // saved password — was reported to the user as revoked Odoo access.
+  // Callers already route to login / server setup for these, which is
+  // the correct handling on its own.
   return Future<void>.value();
 }

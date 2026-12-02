@@ -14,13 +14,20 @@ import '../../../features/dashboard/provider/timesheet_provider.dart';
 /// second while a timer runs. [Selector] rebuilds only this badge, not
 /// every card in the list.
 class CornerTimerBadge extends StatelessWidget {
+  /// Id of the task (or shift, see [isShift]) this badge belongs to.
   final int taskId;
+  /// Corner radius of the host card, used to round the badge's bottom-right
+  /// corner so it sits flush.
   final double cardRadius;
+
+  /// Odoo 20: [taskId] is a shift (see `ProjectItem.isShift`).
+  final bool isShift;
 
   const CornerTimerBadge({
     super.key,
     required this.taskId,
     this.cardRadius = 16,
+    this.isShift = false,
   });
 
   /// `MM:SS` under an hour; `Xh Ym` from an hour onward.
@@ -32,11 +39,16 @@ class CornerTimerBadge extends StatelessWidget {
     return '${tw(m)}:${tw(d.inSeconds.remainder(60))}';
   }
 
+  /// Shows the elapsed time when the running timer belongs to [taskId], and
+  /// nothing otherwise, animating in and out.
+  ///
+  /// Subscribes to the active-timer state only, so the badge rebuilds on every
+  /// tick while the rest of the card does not.
   @override
   Widget build(BuildContext context) {
     return Selector<TimesheetProvider, (bool, Duration, bool)>(
       selector: (_, p) => (
-        p.isTimerRunning && p.activeTaskId == taskId,
+        p.isRunningOn(taskId, shift: isShift),
         p.activeElapsed,
         p.isTimerPaused,
       ),
@@ -63,9 +75,14 @@ class CornerTimerBadge extends StatelessWidget {
   }
 }
 
+/// The visible tab: the [label] time on a coloured background with a pulsing dot,
+/// or a pause icon and a different colour when [isPaused].
 class _CornerRibbon extends StatefulWidget {
+  /// Formatted elapsed time to display.
   final String label;
+  /// Whether the timer is paused.
   final bool isPaused;
+  /// Corner radius of the host card.
   final double cardRadius;
 
   const _CornerRibbon({
@@ -79,8 +96,10 @@ class _CornerRibbon extends StatefulWidget {
   State<_CornerRibbon> createState() => _CornerRibbonState();
 }
 
+/// State for [_CornerRibbon]; drives the pulsing dot.
 class _CornerRibbonState extends State<_CornerRibbon>
     with SingleTickerProviderStateMixin {
+  /// Repeating animation that makes the live dot pulse.
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
@@ -92,6 +111,7 @@ class _CornerRibbonState extends State<_CornerRibbon>
     super.dispose();
   }
 
+  /// Builds the rounded tab with the status dot / pause icon and the time.
   @override
   Widget build(BuildContext context) {
     final color = widget.isPaused ? AppColors.taskPlanned : primaryColor;

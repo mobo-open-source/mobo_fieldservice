@@ -36,3 +36,40 @@ build/
 /ios/Flutter/flutter_assets/
 /ios/ServiceDefinitions
 /lib/generated_plugin_registrant.dart
+
+# Flutter tooling (generated)
+.flutter-plugins
+.flutter-plugins-dependencies
+.fvm/
+pubspec_overrides.yaml
+coverage/
+
+# IDE / editor
+.vscode/
+*.iml
+*.code-workspace
+
+# Archives and local backups
+*.zip
+*.bak
+
+# Secrets and signing material - never commit these
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pem
+*.mobileprovision
+key.properties
+/android/key.properties
+/android/app/google-services.json
+/ios/Runner/GoogleService-Info.plist
+/ios/ExportOptions.plist
+
+# Release artefacts
+*.apk
+*.aab
+*.ipa
+*.dSYM.zip
+/android/app/.cxx/

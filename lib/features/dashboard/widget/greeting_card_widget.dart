@@ -5,7 +5,11 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 import '../../../shared/widgets/avatars/initials_avatar.dart';
 import '../../profile/providers/profile_provider.dart';
 
+/// Dashboard banner greeting the user by name, with their avatar.
+///
+/// The greeting text and avatar come from [profileProvider].
 class GreetingCardWidget extends StatelessWidget {
+  /// Source of the greeting, user name and avatar shown on the card.
   final ProfileProvider profileProvider;
   const GreetingCardWidget({super.key, required this.profileProvider});
 

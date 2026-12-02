@@ -2,25 +2,23 @@ import '../const/required_modules.dart';
 import 'package:flutter/foundation.dart';
 
 import 'fsm_gateway.dart';
-import 'odoo_session_manager.dart';
-import 'planning_fsm_service.dart';
+import 'module_probe.dart';
 
 /// Whether logging time (by timer or manually) is available at all on the
 /// connected server -- distinct from a specific task simply having no
 /// entries yet.
 ///
-/// False means either:
-///  * Classic Odoo (17-19): the `hr_timesheet` module isn't installed.
-///  * Odoo 20 Planning: there's no project to book a timesheet line
-///    against at all -- see [PlanningFsmService.timesheetProjectId] for
-///    the two things it tries (the company's own Field Service project,
-///    then any project with timesheets enabled) before concluding this.
+/// False means the module timesheets need isn't installed
+/// ([RequiredModules.forTimesheets]):
+///  * Classic Odoo (17-19): `hr_timesheet`.
+///  * Odoo 20 Planning: "Project Forecast - Field Service - Sale"
+///    (`project_timesheet_forecast_field_service_sale`), which brings the
+///    Field Service project the Timesheet screen lists.
 class TimesheetAvailabilityService {
   const TimesheetAvailabilityService._();
 
-  /// Names the module(s) the connected Odoo version needs for timesheets:
-  /// `hr_timesheet`, plus (Odoo 20) the Field Service - Sale - Timesheet
-  /// add-on that creates the Field Service project.
+  /// Names the module the connected Odoo version needs for timesheets:
+  /// `hr_timesheet`, or on Odoo 20 Project Forecast - Field Service - Sale.
   static String get unavailableMessage => RequiredModules.notInstalled(
     RequiredModules.forTimesheets(FsmGateway.isPlanningCached),
     feature: 'Timesheets',
@@ -39,6 +37,11 @@ class TimesheetAvailabilityService {
   /// needing its own lifecycle observer. Starts `true` (assume available
   /// until checked) to match this service's own fail-open default.
   static final ValueNotifier<bool> availableNotifier = ValueNotifier(true);
+
+  /// Forget a confirmed "available" so the next [isAvailable] asks again
+  /// (a module may have been installed or removed meanwhile), without
+  /// showing the Timer/Manual options in between as [reset] does.
+  static void forget() => _available = null;
 
   /// Forget the detection — call on logout / account switch, like the
   /// other per-server caches (`FsmGateway.reset()`, ...).
@@ -65,35 +68,23 @@ class TimesheetAvailabilityService {
       return true;
     }
     try {
-      final bool result;
-      if (await FsmGateway.isPlanning()) {
-        result = await PlanningFsmService.timesheetProjectId() != null;
-      } else {
-        final count = await OdooSessionManager.safeCallKwWithoutCompany({
-          'model': 'ir.module.module',
-          'method': 'search_count',
-          'args': [
-            [
-              ['name', '=', 'hr_timesheet'],
-              [
-                'state',
-                'in',
-                ['installed', 'to upgrade'],
-              ],
-            ],
-          ],
-          'kwargs': {},
-        });
-        result = ((count as num?)?.toInt() ?? 0) > 0;
-      }
+      // Odoo 20 needs "Project Forecast - Field Service - Sale": the Field
+      // Service project the Timesheet screen lists comes with it. Testing
+      // for "some project to log on" instead let a database without it
+      // list every timesheet the user had (Research & Development, ...).
+      final module = RequiredModules.forTimesheets(
+        await FsmGateway.isPlanning(),
+      ).single;
+      // For every user, not only administrators (see ModuleProbe).
+      final result = await ModuleProbe.isInstalled(module.technical);
       if (result) _available = true;
       availableNotifier.value = result;
       return result;
     } catch (_) {
-      /// Fail-open: don't hide a working feature because of a transient
-      /// network/RPC hiccup -- mirrors the same choice AppEntry's own
-      /// module check makes for the identical situation. Not cached, so a
-      /// real failure (as opposed to this blip) gets a fair re-check later.
+      // Fail-open: don't hide a working feature because of a transient
+      // network/RPC hiccup -- mirrors the same choice AppEntry's own
+      // module check makes for the identical situation. Not cached, so a
+      // real failure (as opposed to this blip) gets a fair re-check later.
       availableNotifier.value = true;
       return true;
     }

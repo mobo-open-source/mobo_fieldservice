@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Labelled text form field with the app's filled, rounded input look.
+///
+/// Shows [labelText] above the field (with a red asterisk when [isRequired]);
+/// [showBorder] adds a thin divider-coloured outline at rest.
 class CustomTextField extends StatelessWidget {
   final TextEditingController controller;
   final String labelText;
@@ -30,6 +34,7 @@ class CustomTextField extends StatelessWidget {
     super.key,
   });
 
+  /// Builds the label and the styled [TextFormField].
   @override
   Widget build(BuildContext context) {
     final family = GoogleFonts.manrope().fontFamily;

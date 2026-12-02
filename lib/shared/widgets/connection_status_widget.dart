@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+/// Full-area error state for connection problems: an icon, a title, a message
+/// and an optional Retry button.
+///
+/// Uses a "Server Unreachable" variant when [serverUnreachable] is set, and
+/// [customMessage] replaces the default text.
 class ConnectionStatusWidget extends StatelessWidget {
+  /// Whether to show the server-unreachable variant instead of a generic error.
   final bool serverUnreachable;
+  /// Called when Retry is tapped; the button is hidden when null.
   final VoidCallback? onRetry;
+  /// Message to show instead of the default one.
   final String? customMessage;
 
   const ConnectionStatusWidget({
@@ -13,16 +21,18 @@ class ConnectionStatusWidget extends StatelessWidget {
     this.customMessage,
   });
 
+  /// Builds the centred error content inside a scroll view, so a long
+  /// [customMessage] can never overflow.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    /// Wrapped in a scroll view -- with a `ConstrainedBox` forcing at least
-    /// the viewport's own height, so short messages still center exactly
-    /// as before -- as a hard guarantee against overflow. `customMessage`
-    /// can be an arbitrary caught-exception string (e.g. a verbose Odoo
-    /// server error, which often embeds a full Python traceback), and this
-    /// widget has no control over how long that turns out to be.
+    // Wrapped in a scroll view -- with a `ConstrainedBox` forcing at least
+    // the viewport's own height, so short messages still center exactly
+    // as before -- as a hard guarantee against overflow. `customMessage`
+    // can be an arbitrary caught-exception string (e.g. a verbose Odoo
+    // server error, which often embeds a full Python traceback), and this
+    // widget has no control over how long that turns out to be.
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(

@@ -1,11 +1,17 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Central light and dark [ThemeData] definitions for the app.
+///
+/// Both themes share the Manrope font, flat (zero elevation) buttons and app bars,
+/// 12px rounded cards and inputs, and the brand colors from [AppColors].
 class AppTheme {
   AppTheme._();
 
   // ─── Light Theme ─────────────────────────────────────────────────────────
+  /// Light [ThemeData] used when the app is not in dark mode.
   static ThemeData lightTheme = ThemeData(
     brightness: Brightness.light,
     primaryColor: AppColors.primary,
@@ -119,6 +125,7 @@ class AppTheme {
   );
 
   // ─── Dark Theme ──────────────────────────────────────────────────────────
+  /// Dark [ThemeData] used when dark mode is enabled; mirrors [lightTheme] with dark surface colors.
   static ThemeData darkTheme = ThemeData(
     brightness: Brightness.dark,
     primaryColor: AppColors.primary,
@@ -232,6 +239,10 @@ class AppTheme {
   );
 
   // ─── Typography ───────────────────────────────────────────────────────────
+  /// Builds the shared [TextTheme] using Manrope.
+  ///
+  /// [bodyColor] is applied to display, headline, title and primary body styles;
+  /// [mutedColor] to the small body and label styles that act as secondary text.
   static TextTheme _buildTextTheme(Color bodyColor, Color mutedColor) {
     final f = GoogleFonts.manrope().fontFamily;
     return TextTheme(

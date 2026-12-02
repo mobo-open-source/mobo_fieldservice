@@ -10,6 +10,46 @@ void main() {
     'under_warranty',
   };
 
+  test('no filter = every scheduled slot, like the web Planning list', () {
+    // The task list with no facet sends only task-only structure
+    // (is_fsm / project_id / ...), which has no slot equivalent.
+    final none = PlanningDomain.translate([
+      ['is_fsm', '=', true],
+      ['project_id', '!=', false],
+      ['display_in_project', '=', true],
+    ], all);
+    // Scheduled slots only (what Odoo 20's own lists apply) ...
+    expect(none.take(2).toList(), PlanningDomain.scheduledOnly);
+    // ... and no customer requirement: slots without one stay in the list.
+    expect(none.any((e) => e.toString().contains('partner_id')), isFalse);
+    expect(PlanningDomain.translate(const []), PlanningDomain.scheduledOnly);
+
+    // A caller that wants customer-only rows (map, Nearby) still gets them.
+    expect(
+      PlanningDomain.translate([
+        ['partner_id', '!=', false],
+      ]),
+      [...PlanningDomain.scheduledOnly, ['partner_id', '!=', false]],
+    );
+  });
+
+  test('opening one visit by id is never narrowed to scheduled slots', () {
+    // A visit created in the app without dates must still open.
+    expect(
+      PlanningDomain.translate([
+        ['id', '=', 348],
+        ['active', 'in', [true, false]],
+      ]).any((e) => e.toString().contains('start_datetime')),
+      isFalse,
+    );
+    expect(
+      PlanningDomain.translate([
+        ['id', 'in', [1, 2]],
+      ]).any((e) => e.toString().contains('start_datetime')),
+      isFalse,
+    );
+  });
+
   test('task domains translate onto planning.slot', () {
     final inProgress = PlanningDomain.translate([
       ['is_fsm', '=', true],
@@ -19,7 +59,9 @@ void main() {
       ['user_ids', 'in', [2]],
       ['stage_id.name', 'in', ['In Progress', 'Ongoing']],
     ], all);
-    expect(inProgress.first, ['partner_id', '!=', false]);
+    // Scheduled slots only, no customer requirement (see scheduledOnly).
+    expect(inProgress.take(2).toList(), PlanningDomain.scheduledOnly);
+    expect(inProgress.any((e) => e.toString().contains('partner_id')), isFalse);
     expect(inProgress.last, ['state', 'in', ['3_in_progress']]);
     expect(
       inProgress.any((e) => e.toString() == '[user_ids, in, [2]]'),
@@ -44,8 +86,8 @@ void main() {
       ['is_fsm', '=', true],
       ['stage_id.name', 'ilike', 'cancel'],
     ]);
-    expect(d[1], '|');
-    expect(d.length, 4);
+    expect(d[2], '|');
+    expect(d.length, 5);
     // archived filter cannot match a slot
     expect(
       PlanningDomain.translate([
@@ -102,6 +144,28 @@ void main() {
     expect(bare['name'], 'Visit #9');
     expect(bare['project_id'], [0, 'Field Service']);
     expect(bare['stage_id'], [1, 'New']);
+  });
+
+  test('with project_forecast the visit\'s Project is the real project', () {
+    final t = PlanningDomain.toTaskMap({
+      'id': 7,
+      'name': 'Fix router',
+      'state': '1_draft',
+      'role_id': [1, 'Technician'],
+      'project_id': [42, 'Office Design'],
+    });
+    expect(t['project_id'], [42, 'Office Design']);
+
+    // No project on the visit: empty, never the role (its id would be
+    // saved back as a project id).
+    final none = PlanningDomain.toTaskMap({
+      'id': 8,
+      'name': 'Fix router',
+      'state': '1_draft',
+      'role_id': [1, 'Technician'],
+      'project_id': false,
+    });
+    expect(none['project_id'], false);
   });
 
   test('dump translated domains for a live check', () {

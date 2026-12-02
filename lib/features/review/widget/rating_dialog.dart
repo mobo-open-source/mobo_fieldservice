@@ -5,8 +5,15 @@ import '../services/review_service.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 import '../../../shared/widgets/forms/dialog_input_decoration.dart';
 
+/// Dialog asking the user to rate the app from 1 to 5 stars.
+///
+/// Ratings of 4 or more invoke [onGoodReview]; lower ratings reveal an optional
+/// comment field and invoke [onBadReview]. Use [show] for the standard wiring to
+/// `ReviewService`.
 class CustomRatingDialog extends StatefulWidget {
+  /// Called with the rating and comment when the user submits 4 or 5 stars.
   final Function(double, String) onGoodReview;
+  /// Called with the rating and comment when the user submits 3 stars or fewer.
   final Function(double, String) onBadReview;
 
   const CustomRatingDialog({
@@ -18,6 +25,11 @@ class CustomRatingDialog extends StatefulWidget {
   @override
   _CustomRatingDialogState createState() => _CustomRatingDialogState();
 
+  /// Shows the dialog and wires the callbacks to `ReviewService`.
+  ///
+  /// A good review disables future prompts and triggers the native review flow; a
+  /// bad review starts the feedback cooldown and opens an email draft with the
+  /// rating and comment.
   static Future<void> show(BuildContext context) {
     return showDialog(
       context: context,
@@ -38,8 +50,11 @@ class CustomRatingDialog extends StatefulWidget {
   }
 }
 
+/// State for [CustomRatingDialog]; holds the selected rating and comment text.
 class _CustomRatingDialogState extends State<CustomRatingDialog> {
+  /// Currently selected star rating (defaults to 5).
   double _rating = 5.0;
+  /// Controller for the optional comment field shown for low ratings.
   final TextEditingController _commentController = TextEditingController();
 
   @override
@@ -48,6 +63,8 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
     super.dispose();
   }
 
+  /// Builds the dialog: title, star bar, comment field (only below 4 stars), the
+  /// Submit button that routes to the good/bad callback, and a Skip button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -56,7 +73,7 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       backgroundColor: isDark ? AppColors.textPrimary : Colors.white,
       child: SingleChildScrollView(
-        /// Added to handle keyboard/long content
+        // Added to handle keyboard/long content
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
           child: Column(
@@ -85,7 +102,7 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
               ),
               const SizedBox(height: 32),
 
-              /// Star Rating
+              // Star Rating
               RatingBar.builder(
                 initialRating: 5,
                 minRating: 1,
@@ -102,9 +119,9 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
                 },
               ),
 
-              /// Conditional Feedback Logic
+              // Conditional Feedback Logic
               AnimatedSize(
-                /// Smoothly expands when textfield appears
+                // Smoothly expands when textfield appears
                 duration: const Duration(milliseconds: 300),
                 child: Visibility(
                   visible: _rating < 4,
@@ -128,7 +145,7 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
 
               const SizedBox(height: 32),
 
-              /// Submit Button
+              // Submit Button
               SizedBox(
                 width: double.infinity,
                 height: 56,
@@ -141,8 +158,9 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
                     }
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isDark ? Colors.white : Colors.black,
-                    foregroundColor: isDark ? Colors.black : Colors.white,
+                    // Mobo primary action in both themes.
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -159,7 +177,7 @@ class _CustomRatingDialogState extends State<CustomRatingDialog> {
               ),
               const SizedBox(height: 16),
 
-              /// Skip Button
+              // Skip Button
               TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(

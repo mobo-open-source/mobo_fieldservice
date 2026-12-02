@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:developer';
 
 import 'package:http/http.dart' as http;
 
@@ -29,6 +28,7 @@ class TotpVerifyResult {
   /// with a fresh code), as opposed to a network/parse failure.
   final bool codeRejected;
 
+  /// Private generic constructor; use [TotpVerifyResult.ok], [TotpVerifyResult.rejected] or [TotpVerifyResult.failed].
   const TotpVerifyResult._({
     required this.success,
     this.sessionId,
@@ -37,6 +37,7 @@ class TotpVerifyResult {
     this.codeRejected = false,
   });
 
+  /// Creates a successful result carrying the rotated [sessionId] and its [sessionInfo].
   factory TotpVerifyResult.ok({
     required String sessionId,
     required Map<String, dynamic> sessionInfo,
@@ -47,12 +48,14 @@ class TotpVerifyResult {
         sessionInfo: sessionInfo,
       );
 
+  /// Creates a failure result for a code Odoo actively refused, so the user can retry.
   factory TotpVerifyResult.rejected(String message) => TotpVerifyResult._(
         success: false,
         errorMessage: message,
         codeRejected: true,
       );
 
+  /// Creates a failure result for transport, parsing or expired-session problems (not a wrong code).
   factory TotpVerifyResult.failed(String message) => TotpVerifyResult._(
         success: false,
         errorMessage: message,
@@ -96,12 +99,16 @@ class TotpVerifyResult {
 /// redirect that didn't emit a fresh navigation event, tunnel
 /// interstitials, and a cookie jar it didn't control.
 class OdooTotpService {
+  /// HTTP client used for every request; closed by [dispose].
   final http.Client _client;
 
+  /// Creates the service, optionally with an injected [client] (useful for tests).
   OdooTotpService({http.Client? client}) : _client = client ?? http.Client();
 
+  /// Closes the underlying HTTP client.
   void dispose() => _client.close();
 
+  /// Trims whitespace and trailing slashes from [serverUrl] so paths can be appended safely.
   static String _base(String serverUrl) {
     var url = serverUrl.trim();
     while (url.endsWith('/')) {
@@ -185,8 +192,7 @@ class OdooTotpService {
       final response =
           await http.Response.fromStream(await _client.send(request));
       return _sessionIdFrom(response);
-    } catch (e) {
-      log('odoo_totp: priming the session database failed: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -229,10 +235,10 @@ class OdooTotpService {
       }),
     );
 
-    /// A truly expired database rejects this step outright with a JSON-RPC
-    /// error (no session cookie at all) -- checked before falling through
-    /// to the cookie-missing log below, so callers can show the real
-    /// reason instead of a generic "could not reach the server".
+    // A truly expired database rejects this step outright with a JSON-RPC
+    // error (no session cookie at all) -- checked before falling through
+    // to the cookie-missing log below, so callers can show the real
+    // reason instead of a generic "could not reach the server".
     try {
       final decoded = jsonDecode(response.body);
       if (decoded is Map && decoded['error'] != null) {
@@ -256,10 +262,6 @@ class OdooTotpService {
     // `pre_uid` marks the session dirty and Odoo re-issues it; fall back to
     // the primed one when the response repeats no cookie.
     final sessionId = _sessionIdFrom(response) ?? primedSessionId;
-    if (sessionId == null) {
-      log('odoo_totp: no session_id cookie on authenticate response '
-          '(status ${response.statusCode})');
-    }
     return sessionId;
   }
 
@@ -280,8 +282,7 @@ class OdooTotpService {
           await http.Response.fromStream(await _client.send(request));
       if (response.statusCode >= 300) return null;
       return _csrfTokenFrom(response.body);
-    } catch (e) {
-      log('odoo_totp: fetching the TOTP form failed: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -312,8 +313,7 @@ class OdooTotpService {
           'redirect': '',
         };
       return await http.Response.fromStream(await _client.send(request));
-    } catch (e) {
-      log('odoo_totp: submitting the code failed: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -395,7 +395,6 @@ class OdooTotpService {
     // misreported as one. Re-scrape a token and give it exactly one more
     // go before surfacing anything.
     if (postResponse != null && postResponse.statusCode == 400) {
-      log('odoo_totp: CSRF rejected, retrying with a fresh token');
       csrfToken = await _fetchCsrfToken(
         totpUri: totpUri,
         cookieHeader: cookieHeader,
@@ -483,8 +482,7 @@ class OdooTotpService {
         sessionId: finalSessionId,
         sessionInfo: sessionInfo,
       );
-    } catch (e) {
-      log('odoo_totp: session_info after verification failed: $e');
+    } catch (_) {
       return TotpVerifyResult.failed(
         'Signed in, but could not load your session. Please try again.',
       );

@@ -9,12 +9,19 @@ import '../provider/timesheet_provider.dart';
 import '../../../shared/widgets/dialogs/confirm_discard_dialog.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import '../../../shared/widgets/timer_container.dart';
+import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/timesheet_availability_service.dart';
 import '../../map/provider/map_provider.dart';
 import 'project_picker_sheet.dart';
 import 'timesheet_entry_sheet.dart';
 import '../../timesheet/provider/timesheet_list_provider.dart';
 
+/// "Work Management" section of the dashboard.
+///
+/// When no timer is running it offers Start Timer and Log Hours cards (hidden if
+/// Timesheets are unavailable on the server); while one runs it shows the live
+/// timer with pause, resume, discard and save controls driven by
+/// [TimesheetProvider].
 class TimerWidget extends StatefulWidget {
   const TimerWidget({super.key});
 
@@ -22,8 +29,11 @@ class TimerWidget extends StatefulWidget {
   State<TimerWidget> createState() => _TimerWidgetState();
 }
 
+/// State for [TimerWidget]; starts, stops and discards the global timer.
 class _TimerWidgetState extends State<TimerWidget> {
+  /// Whether a timer is being started, which blocks the Start Timer card.
   bool _isStarting = false;
+  /// Service used to create the timesheet line when a timer starts.
   final _service = TimesheetService();
 
   @override
@@ -32,6 +42,9 @@ class _TimerWidgetState extends State<TimerWidget> {
     TimesheetAvailabilityService.isAvailable();
   }
 
+  /// Starts a timer: picks a task or shift, resolves any timer already running, creates the timesheet line and starts the global timer.
+  ///
+  /// Reports failures (or an informational notice) in a snackbar.
   Future<void> _onStart(TimesheetProvider timerProv) async {
     final task = await ProjectPickerSheet.show(context);
     if (task == null || !mounted) return;
@@ -39,13 +52,20 @@ class _TimerWidgetState extends State<TimerWidget> {
     setState(() => _isStarting = true);
 
     // Another timer is running: ask whether to save or discard it first.
-    if (!await TimerSwitch.resolve(context, timerProv, newTaskId: task.id)) {
+    if (!await TimerSwitch.resolve(
+      context,
+      timerProv,
+      newTaskId: task.id,
+      newIsShift: task.isShift,
+    )) {
       if (mounted) setState(() => _isStarting = false);
       return;
     }
     if (!mounted) return;
 
-    final timesheetId = await _service.startTimer(task.id);
+    // Odoo 20: the picked item is a shift (with or without a task); else a
+    // task.
+    final timesheetId = await _service.startTimerOn(task);
     if (!mounted) return;
 
     if (timesheetId == null) {
@@ -62,7 +82,8 @@ class _TimerWidgetState extends State<TimerWidget> {
     }
 
     timerProv.startGlobalTimer(task, timesheetId);
-    final note = await TimesheetService.noTaskLinkNote();
+    // Only a shift's line may miss its link (server without the bridge).
+    final note = task.isShift ? await TimesheetService.noTaskLinkNote() : null;
     setState(() => _isStarting = false);
     if (mounted) {
       CustomSnackbar.showSuccess(
@@ -74,14 +95,20 @@ class _TimerWidgetState extends State<TimerWidget> {
     }
   }
 
+  /// Pauses the running global timer.
   void _onPause(TimesheetProvider timerProv) {
     timerProv.pauseGlobalTimer();
   }
 
+  /// Resumes the paused global timer.
   void _onResume(TimesheetProvider timerProv) {
     timerProv.resumeGlobalTimer();
   }
 
+  /// Pauses the timer and opens the timesheet entry sheet to save the elapsed time.
+  ///
+  /// The sheet resolves the timer itself; on a successful save this refreshes the
+  /// timesheet list.
   Future<void> _onStop(TimesheetProvider timerProv) async {
     final task = timerProv.activeTask!;
     final timesheetId = timerProv.activeTimesheetId!;
@@ -110,6 +137,7 @@ class _TimerWidgetState extends State<TimerWidget> {
     }
   }
 
+  /// Asks for confirmation, then discards the running timer and deletes its timesheet line.
   Future<void> _onDiscard(TimesheetProvider timerProv) async {
     final confirmed = await ConfirmDiscardDialog.show(
       context,
@@ -136,11 +164,11 @@ class _TimerWidgetState extends State<TimerWidget> {
     final timerProv = context.watch<TimesheetProvider>();
 
     if (!timerProv.isTimerRunning) {
-      /// Neither option has anywhere to log time against when Timesheets
-      /// aren't available on this server (module not installed, or no
-      /// Field Service project configured) -- the whole section is hidden
-      /// rather than left showing options that would just fail once
-      /// tapped.
+      // Neither option has anywhere to log time against when Timesheets
+      // aren't available on this server (module not installed, or no
+      // Field Service project configured) -- the whole section is hidden
+      // rather than left showing options that would just fail once
+      // tapped.
       return ValueListenableBuilder<bool>(
         valueListenable: TimesheetAvailabilityService.availableNotifier,
         builder: (context, timesheetAvailable, _) {
@@ -163,8 +191,10 @@ class _TimerWidgetState extends State<TimerWidget> {
                 icon: HugeIcons.strokeRoundedPlay,
                 iconColor: primaryColor,
                 title: 'Start Timer',
-                subtitle:
-                    'Start tracking time for your current project or task',
+                // Odoo 20: the timer runs on one of the user's shifts.
+                subtitle: FsmGateway.isPlanningCached
+                    ? 'Start tracking time for your current shift'
+                    : 'Start tracking time for your current project or task',
                 loading: _isStarting,
                 onTap: () => _onStart(timerProv),
               ),
@@ -243,14 +273,18 @@ class _TimerWidgetState extends State<TimerWidget> {
   }
 }
 
-/// ─── Work Management Card ───────────────────────────────────────────────────
+// ─── Work Management Card ───────────────────────────────────────────────────
 
+/// Tappable action card with an icon, title and subtitle.
 class _WorkManagementCard extends StatelessWidget {
   final bool isDark;
   final List<List<dynamic>> icon;
   final Color iconColor;
   final String title;
   final String subtitle;
+
+  /// Ignores taps while true (e.g. a timer is being started), so a second
+  /// tap can't start another one. No spinner is shown.
   final bool loading;
   final VoidCallback onTap;
 
@@ -313,15 +347,6 @@ class _WorkManagementCard extends StatelessWidget {
                 ],
               ),
             ),
-            if (loading)
-              SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  color: iconColor,
-                  strokeWidth: 2,
-                ),
-              ),
           ],
         ),
       ),

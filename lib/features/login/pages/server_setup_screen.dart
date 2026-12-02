@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +8,13 @@ import '../../../core/routing/page_transition.dart';
 import '../../../core/const/app_colors.dart';
 import 'login_layout.dart';
 
+/// First step of sign-in: the user enters the Odoo server address and picks a database.
+///
+/// The database list is fetched automatically (debounced) as the URL is typed or
+/// selected. The Next button opens [CredentialsScreen] once a reachable server and
+/// a database are chosen. Also used when adding another account.
 class ServerSetupScreen extends StatefulWidget {
+  /// Whether the flow adds an additional account rather than the first login; forwarded to [CredentialsScreen].
   final bool isAddingAccount;
   /// Shown inline (same as every other error on this screen) as soon as it
   /// first builds -- e.g. "this database has expired" after a forced logout
@@ -26,10 +31,12 @@ class ServerSetupScreen extends StatefulWidget {
   State<ServerSetupScreen> createState() => _ServerSetupScreenState();
 }
 
+/// State for [ServerSetupScreen]; owns the [LoginProvider], validation flags and the URL debounce timer.
 class _ServerSetupScreenState extends State<ServerSetupScreen>
     with TickerProviderStateMixin {
   /// Animation controllers
   late AnimationController _databaseFadeController;
+  /// Fade / slide-in animation for the database dropdown.
   late Animation<double> _databaseFadeAnimation;
 
   /// Owned here (rather than via `ChangeNotifierProvider(create: ...)`) so
@@ -43,7 +50,9 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   bool _shouldValidate = false;
 
   /// Track field-level errors
+  /// Whether the server URL field is currently in an error state.
   bool urlHasError = false;
+  /// Whether the database field is currently in an error state.
   bool dbHasError = false;
 
   /// General/inline error shown under fields
@@ -120,25 +129,26 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
         provider.urlCheck;
   }
 
+  /// Builds the server URL field with autocomplete, the animated database dropdown, the inline error and the Next button.
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: _provider,
       child: Consumer<LoginProvider>(
         builder: (context, provider, child) {
-          /// Handle database field animation
+          // Handle database field animation
           _handleDatabaseFetch(provider);
 
-          /// Sync inlineError with provider.errorMessage -- only ever
-          /// FORWARD (a new/updated message), never to null. A silent
-          /// background fetch (e.g. auto-restoring the last-used server on
-          /// this screen's very first build) clearing `errorMessage` back
-          /// to null used to wipe out a deliberately-seeded message (like
-          /// "this database has expired", shown via `initialErrorMessage`)
-          /// before the user had any chance to read it. Clearing it for a
-          /// real reason already happens explicitly wherever the user
-          /// edits the URL/database themselves (see the onChanged handlers
-          /// below), so nothing here actually depended on the null case.
+          // Sync inlineError with provider.errorMessage -- only ever
+          // FORWARD (a new/updated message), never to null. A silent
+          // background fetch (e.g. auto-restoring the last-used server on
+          // this screen's very first build) clearing `errorMessage` back
+          // to null used to wipe out a deliberately-seeded message (like
+          // "this database has expired", shown via `initialErrorMessage`)
+          // before the user had any chance to read it. Clearing it for a
+          // real reason already happens explicitly wherever the user
+          // edits the URL/database themselves (see the onChanged handlers
+          // below), so nothing here actually depended on the null case.
           if (!provider.isLoadingDatabases &&
               provider.errorMessage != null &&
               provider.errorMessage != inlineError) {
@@ -163,25 +173,25 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    /// Server URL field with custom autocomplete
+                    // Server URL field with custom autocomplete
                     _CustomAutocompleteField(
                       controller: provider.urlController,
                       suggestions: provider.previousUrls,
                       enableSuggestions: !provider.isLoadingDatabases &&
                           !(provider.urlCheck && provider.dropdownItems.isNotEmpty),
                       onSuggestionSelected: (String selection) {
-                        /// Use the new helper method to separate protocol and domain
+                        // Use the new helper method to separate protocol and domain
                         provider.setUrlFromFullUrl(selection);
             
-                        /// Immediately seed this URL into history so it persists for future launches
+                        // Immediately seed this URL into history so it persists for future launches
                         provider.seedUrlToHistory(selection);
             
-                        /// Get the domain part for validation
+                        // Get the domain part for validation
                         final domain = provider.extractDomain(selection);
             
                         setState(() {
                           urlHasError = domain.isEmpty;
-                          /// Resume auto-fetching now that user explicitly selected a suggestion
+                          // Resume auto-fetching now that user explicitly selected a suggestion
                           _awaitingSuggestionSelection = false;
                         });
             
@@ -208,8 +218,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         selectedProtocol: provider.selectedProtocol,
                         isLoading: provider.isLoadingDatabases,
                         onProtocolAutoDetected: () {
-                          /// A full URL with protocol was typed/pasted; trigger immediate DB fetch
-                          /// Normalize current field state and run fetch without requiring suggestion selection
+                          // A full URL with protocol was typed/pasted; trigger immediate DB fetch
+                          // Normalize current field state and run fetch without requiring suggestion selection
                           setState(() {
                             _awaitingSuggestionSelection = false;
                             inlineError = null;
@@ -236,8 +246,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           return null;
                         },
                         onChanged: (val) {
-                          /// Don't set controller.text here as it causes cursor to jump
-                          /// The controller already has the correct value from user input
+                          // Don't set controller.text here as it causes cursor to jump
+                          // The controller already has the correct value from user input
             
                           final newUrlHasError = val.isEmpty;
                           if (urlHasError != newUrlHasError ||
@@ -253,7 +263,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                             provider.formKey.currentState?.validate();
                           }
             
-                          /// Debounced auto-fetch of databases
+                          // Debounced auto-fetch of databases
                           _urlDebounce?.cancel();
                           final trimmed = val.trim();
                           if (trimmed.isEmpty) {
@@ -263,7 +273,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                                 Timer(const Duration(milliseconds: 700), () {
                               if (!mounted) return;
                               if (_awaitingSuggestionSelection) {
-                                /// Wait for suggestion selection before fetching
+                                // Wait for suggestion selection before fetching
                                 return;
                               }
                               if (provider.isValidUrl(trimmed)) {
@@ -281,7 +291,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         },
                         onProtocolChanged: (protocol) {
                           provider.setProtocol(protocol);
-                          /// Re-fetch databases when protocol changes if URL is valid
+                          // Re-fetch databases when protocol changes if URL is valid
                           final trimmed = provider.urlController.text.trim();
                           if (trimmed.isNotEmpty &&
                               provider.isValidUrl(trimmed)) {
@@ -290,7 +300,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                                 Timer(const Duration(milliseconds: 300), () {
                               if (!mounted) return;
                               if (_awaitingSuggestionSelection) {
-                                /// Do not fetch while waiting for suggestion selection
+                                // Do not fetch while waiting for suggestion selection
                                 return;
                               }
                               provider.fetchDatabaseList();
@@ -299,9 +309,17 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         },
                       ),
                     ),
+                    // Plain-HTTP servers are allowed (self-hosted Odoo on a
+                    // LAN or VPN), but the password then travels unencrypted.
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: provider.selectedProtocol == 'http://'
+                          ? const _InsecureConnectionWarning()
+                          : const SizedBox.shrink(),
+                    ),
                     const SizedBox(height: 16),
             
-                    /// Animated Database dropdown
+                    // Animated Database dropdown
                     AnimatedBuilder(
                       animation: _databaseFadeAnimation,
                       builder: (context, child) {
@@ -363,10 +381,10 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                       },
                     ),
             
-                    /// Error display
+                    // Error display
                     LoginErrorDisplay(error: inlineError),
             
-                    /// Next Button
+                    // Next Button
                     LoginButton(
                       text: 'Next',
                       onPressed: _canProceedToCredentials(provider)
@@ -386,11 +404,19 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   }
 }
 
+/// Wraps a text field and shows a floating list of previously used server URLs below it while it has focus.
+///
+/// The suggestion list is rendered in an [OverlayEntry] anchored with a [LayerLink].
 class _CustomAutocompleteField extends StatefulWidget {
+  /// Controller of the wrapped field, watched to filter suggestions as the user types.
   final TextEditingController controller;
+  /// Full list of known server URLs to filter from.
   final List<String> suggestions;
+  /// Called with the chosen suggestion when the user taps one.
   final Function(String) onSuggestionSelected;
+  /// The text field the suggestions are attached to.
   final Widget child;
+  /// When false, suggestions are suppressed and any open overlay is closed (e.g. while databases load).
   final bool enableSuggestions;
 
   const _CustomAutocompleteField({
@@ -406,10 +432,15 @@ class _CustomAutocompleteField extends StatefulWidget {
       _CustomAutocompleteFieldState();
 }
 
+/// State for [_CustomAutocompleteField]; manages focus, filtering and the suggestion overlay lifecycle.
 class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
+  /// Whether there is at least one suggestion matching the current text.
   bool _showSuggestions = false;
+  /// Suggestions that match the current text.
   List<String> _filteredSuggestions = [];
+  /// Focus node of the wrapped field; the overlay is shown only while it has focus.
   late FocusNode _focusNode;
+  /// Current suggestion overlay, or null when none exists.
   OverlayEntry? _overlayEntry;
   /// True only after the entry has been physically inserted into the Overlay tree.
   bool _overlayInserted = false;
@@ -422,13 +453,14 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     widget.controller.addListener(_onTextChanged);
   }
 
+  /// Refreshes or hides the suggestion overlay when the suggestion list or the enabled flag changes.
   @override
   void didUpdateWidget(_CustomAutocompleteField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    /// Update suggestions when the suggestions list changes
+    // Update suggestions when the suggestions list changes
     if (oldWidget.suggestions != widget.suggestions) {
       if (_focusNode.hasFocus) {
-        /// Defer updates to after the current frame to avoid modifying the tree during build
+        // Defer updates to after the current frame to avoid modifying the tree during build
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           if (!widget.enableSuggestions) {
@@ -439,7 +471,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
           if (_filteredSuggestions.isNotEmpty && _overlayEntry == null) {
             _showSuggestionsOverlay();
           } else if (_overlayEntry != null) {
-            /// Safely request overlay rebuild after frame
+            // Safely request overlay rebuild after frame
             try {
               _overlayEntry!.markNeedsBuild();
             } catch (_) {}
@@ -448,7 +480,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       }
     }
 
-    /// If suggestions were enabled and now disabled, hide overlay immediately
+    // If suggestions were enabled and now disabled, hide overlay immediately
     if (oldWidget.enableSuggestions && !widget.enableSuggestions) {
       _hideSuggestions();
     }
@@ -463,6 +495,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     super.dispose();
   }
 
+  /// Shows matching suggestions when the field gains focus and hides them when it loses it.
   void _onFocusChanged() {
     if (_focusNode.hasFocus) {
       if (!widget.enableSuggestions) return;
@@ -476,6 +509,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
   }
 
 
+  /// Re-filters suggestions on every text change and rebuilds or removes the overlay accordingly.
   void _onTextChanged() {
     if (_focusNode.hasFocus) {
       if (!widget.enableSuggestions) {
@@ -487,13 +521,17 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
         if (_showSuggestions && _filteredSuggestions.isNotEmpty) {
           _overlayEntry!.markNeedsBuild();
         } else {
-          /// Hide overlay if no suggestions
+          // Hide overlay if no suggestions
           _removeOverlay();
         }
       }
     }
   }
 
+  /// Recomputes [_filteredSuggestions] from the current text and updates the overlay.
+  ///
+  /// When the text has a protocol, entries must start with it; otherwise the domain
+  /// part is compared by prefix first and then by substring.
   void _updateSuggestions() {
     final text = widget.controller.text.toLowerCase().trim();
 
@@ -513,19 +551,19 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       _filteredSuggestions = widget.suggestions.where((suggestion) {
         final suggestionLower = suggestion.toLowerCase();
 
-        /// If user typed a protocol, use startsWith on full string
+        // If user typed a protocol, use startsWith on full string
         if (text.startsWith('http://') || text.startsWith('https://')) {
           return suggestionLower.startsWith(text);
         }
 
-        /// Otherwise, compare by domain portion (ignore protocol), startsWith
+        // Otherwise, compare by domain portion (ignore protocol), startsWith
         final textDomain = _extractDomainFromUrl(text);
         final suggestionDomain = _extractDomainFromUrl(suggestionLower);
         if (suggestionDomain.startsWith(textDomain)) {
           return true;
         }
 
-        /// As a fallback, do a contains match on full suggestion
+        // As a fallback, do a contains match on full suggestion
         return suggestionLower.contains(textDomain);
       }).toList();
     }
@@ -541,7 +579,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       _showSuggestions = _filteredSuggestions.isNotEmpty;
     });
 
-    /// Force overlay rebuild or hide it
+    // Force overlay rebuild or hide it
     if (_overlayEntry != null) {
       if (_filteredSuggestions.isEmpty) {
         _removeOverlay();
@@ -555,6 +593,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     }
   }
 
+  /// Returns [url] without its leading `http://` or `https://`.
   String _extractDomainFromUrl(String url) {
     if (url.startsWith('https://')) {
       return url.substring(8);
@@ -564,6 +603,11 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     return url;
   }
 
+  /// Creates the suggestion overlay and inserts it after the current frame.
+  ///
+  /// All theme values and callbacks are captured before building the entry so its
+  /// builder never holds a live [BuildContext], which would otherwise leave stale
+  /// inherited-widget dependents behind.
   void _showSuggestionsOverlay() {
     if (_filteredSuggestions.isEmpty || !widget.enableSuggestions) {
       return;
@@ -574,10 +618,10 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     }
 
 
-    /// ── Snapshot everything from context/state NOW, BEFORE creating the
-    /// OverlayEntry.  The builder must NOT close over live references to this
-    /// state or its BuildContext; otherwise deactivated InheritedElements keep
-    /// _dependents alive and Flutter throws '_dependents.isEmpty'.
+    // ── Snapshot everything from context/state NOW, BEFORE creating the
+    // OverlayEntry.  The builder must NOT close over live references to this
+    // state or its BuildContext; otherwise deactivated InheritedElements keep
+    // _dependents alive and Flutter throws '_dependents.isEmpty'.
     final renderBox = context.findRenderObject() as RenderBox?;
     final double fieldWidth =
         renderBox?.size.width ?? (MediaQuery.of(context).size.width - 48);
@@ -589,10 +633,10 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     final Color borderColor =
         isDark ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.1);
 
-    /// Snapshot the list so the builder never reads live mutable state.
+    // Snapshot the list so the builder never reads live mutable state.
     final List<String> snapshotSuggestions = List.unmodifiable(_filteredSuggestions);
 
-    /// Snapshot plain Dart references (no BuildContext dependency).
+    // Snapshot plain Dart references (no BuildContext dependency).
     final onSelected = widget.onSuggestionSelected;
     final hideFn = _hideSuggestions;
     final focusNode = _focusNode;
@@ -662,22 +706,23 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       ),
     );
 
-    /// Defer insertion to post-frame to avoid build-time modifications.
+    // Defer insertion to post-frame to avoid build-time modifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _overlayEntry == null) return;
-      /// If _hideSuggestions was called before this post-frame ran, bail out.
+      // If _hideSuggestions was called before this post-frame ran, bail out.
       if (_overlayInserted) return;
       final overlayState = Overlay.maybeOf(context);
       if (overlayState != null && overlayState.mounted) {
         overlayState.insert(_overlayEntry!);
         _overlayInserted = true;
       } else {
-        /// Insertion skipped — discard so _removeOverlay won't try to remove it.
+        // Insertion skipped — discard so _removeOverlay won't try to remove it.
         _overlayEntry = null;
       }
     });
   }
 
+  /// Removes the suggestion overlay and clears the visible flag.
   void _hideSuggestions() {
     _removeOverlay();
     if (mounted) {
@@ -687,6 +732,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     }
   }
 
+  /// Removes the overlay entry if it was inserted, or just disposes it if it never was.
   void _removeOverlay() {
     final entry = _overlayEntry;
     _overlayEntry = null;
@@ -696,7 +742,7 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       } catch (e) {
       }
     } else if (entry != null) {
-      /// Entry was created but never inserted — just dispose it.
+      // Entry was created but never inserted — just dispose it.
       try {
         entry.dispose();
       } catch (_) {}
@@ -704,8 +750,10 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
     _overlayInserted = false;
   }
 
+  /// Link between the wrapped field (target) and the suggestion overlay (follower).
   final LayerLink _layerLink = LayerLink();
 
+  /// Builds the wrapped field as the anchor for the suggestion overlay and tracks its focus.
   @override
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
@@ -713,6 +761,43 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       child: Focus(
         focusNode: _focusNode,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Notice shown under the server address when it uses plain `http://`:
+/// the connection, including the password, is not encrypted.
+class _InsecureConnectionWarning extends StatelessWidget {
+  /// Creates the warning.
+  const _InsecureConnectionWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 16,
+            color: AppColors.statusOrange,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'This connection is not secure (HTTP). Your password and data '
+              'are sent unencrypted. Use HTTPS unless this server is on a '
+              'trusted network.',
+              style: GoogleFonts.manrope(
+                fontSize: 12,
+                height: 1.35,
+                color: AppColors.statusOrange,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

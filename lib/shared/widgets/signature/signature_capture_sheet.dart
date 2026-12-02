@@ -11,8 +11,11 @@ import '../../../core/const/app_colors.dart';
 import '../sheets/task_form_sheet_shell.dart';
 import 'signature_painter.dart';
 
+/// Result returned by [SignatureCaptureSheet]: the signature image and the signer's name.
 class SignatureCaptureResult {
+  /// Base64-encoded signature image (a drawn PNG, or the bytes of an uploaded image).
   final String base64Png;
+  /// Trimmed name of the person who signed.
   final String signedBy;
   const SignatureCaptureResult({
     required this.base64Png,
@@ -26,7 +29,9 @@ class SignatureCaptureResult {
 /// visit (`worksheet_signature`/`worksheet_signed_by`) instead of the
 /// portal-webview flow 17-19 tasks use.
 class SignatureCaptureSheet extends StatefulWidget {
+  /// Whether to render with the dark-theme colours.
   final bool isDark;
+  /// Name pre-filled in the "Signed by" field, if already known.
   final String? initialSignedBy;
 
   const SignatureCaptureSheet({
@@ -35,6 +40,9 @@ class SignatureCaptureSheet extends StatefulWidget {
     this.initialSignedBy,
   });
 
+  /// Opens the sheet as a modal bottom sheet.
+  ///
+  /// Completes with the captured [SignatureCaptureResult], or null if dismissed.
   static Future<SignatureCaptureResult?> show(
     BuildContext context, {
     String? initialSignedBy,
@@ -56,10 +64,15 @@ class SignatureCaptureSheet extends StatefulWidget {
   State<SignatureCaptureSheet> createState() => _SignatureCaptureSheetState();
 }
 
+/// State for [SignatureCaptureSheet]; holds the drawn strokes, signer name and rendered image.
 class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
+  /// Strokes drawn so far; each stroke is the list of points of one drag.
   final List<List<Offset>> _strokes = [];
+  /// Key of the drawing pad, used to read its laid-out size when rendering.
   final _canvasKey = GlobalKey();
+  /// Controller for the "Signed by" name field.
   late final TextEditingController _nameCtrl;
+  /// Base64 image of the current signature, or null until one is drawn or uploaded.
   String? _savedBase64;
 
   @override
@@ -74,11 +87,15 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     super.dispose();
   }
 
+  /// Size of the drawing pad, falling back to 300x180 before it has been laid out.
   Size get _canvasSize {
     final box = _canvasKey.currentContext?.findRenderObject() as RenderBox?;
     return box?.size ?? const Size(300, 180);
   }
 
+  /// Renders the drawn strokes onto a white background and stores them as a base64 PNG.
+  ///
+  /// Called at the end of every stroke so the saved image is always current.
   Future<void> _saveDrawing() async {
     final sz = _canvasSize;
     final recorder = ui.PictureRecorder();
@@ -96,6 +113,9 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     setState(() => _savedBase64 = base64Encode(bytes.buffer.asUint8List()));
   }
 
+  /// Lets the user upload an existing signature image from the gallery.
+  ///
+  /// The picked file replaces any drawn signature; it is stored as-is, base64-encoded.
   Future<void> _pickImage() async {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
@@ -107,6 +127,7 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     setState(() => _savedBase64 = base64Encode(bytes));
   }
 
+  /// Discards the drawn strokes and any saved or uploaded signature.
   void _clear() {
     setState(() {
       _strokes.clear();
@@ -114,9 +135,12 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     });
   }
 
+  /// Whether a signature image has been drawn or uploaded.
   bool get _hasSignature => _savedBase64 != null;
+  /// Whether both a signature and a non-blank signer name are present.
   bool get _canSave => _hasSignature && _nameCtrl.text.trim().isNotEmpty;
 
+  /// Closes the sheet and returns the signature with the trimmed signer name; does nothing unless [_canSave].
   void _submit() {
     if (!_canSave) return;
     Navigator.pop(
@@ -128,6 +152,7 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     );
   }
 
+  /// Builds a small field label, with a brand-coloured asterisk when [required] is true.
   Widget _label(String text, bool isDark, {bool required = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -151,6 +176,9 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     );
   }
 
+  /// Builds the overlay drawn on the pad: a signing line, caption and an empty-state prompt.
+  ///
+  /// These are display-only and are not part of the saved image.
   Widget _padHint(bool isDark) {
     final muted = isDark ? Colors.black38 : Colors.black26;
     return Stack(
@@ -198,6 +226,7 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     );
   }
 
+  /// Builds an outlined icon button; it is dimmed and inert when [onTap] is null.
   Widget _secondaryButton(
     String label,
     List<List<dynamic>> icon,
@@ -227,6 +256,10 @@ class _SignatureCaptureSheetState extends State<SignatureCaptureSheet> {
     );
   }
 
+  /// Builds the sheet: name field, signature pad (or preview of the saved image), Upload/Clear buttons and Save.
+  ///
+  /// The pad height adapts to screen size and orientation, and a hint explains what is
+  /// still missing while Save is disabled.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;

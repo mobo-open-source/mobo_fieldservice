@@ -3,6 +3,10 @@ import '../../model/employee_model.dart';
 import '../employee_card.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Header card of the employee detail screen.
+///
+/// Shows the avatar, name, job-title badge and, when available, the department
+/// and manager as small meta chips.
 class EmployeeHeroCard extends StatelessWidget {
   final AssigneeModel assignee;
   final bool isDark;
@@ -94,6 +98,7 @@ class EmployeeHeroCard extends StatelessWidget {
   }
 }
 
+/// Small icon + text chip used for the department and manager on [EmployeeHeroCard].
 class _MetaChip extends StatelessWidget {
   final IconData icon;
   final String label;

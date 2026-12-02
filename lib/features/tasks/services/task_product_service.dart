@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 
 import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/odoo_session_manager.dart';
@@ -7,10 +6,15 @@ import '../model/task_product_model.dart';
 /// The company's travel-fee setup (Odoo 20 Field Service): which product is
 /// billed and whether it's a fixed fee or per distance.
 class TravelFeeConfig {
+  /// Id of the `product.product` billed as the travel fee.
   final int productId;
+  /// Display name of the travel fee product.
   final String name;
+  /// List price of the travel fee product (per visit or per distance unit).
   final double unitPrice;
+  /// True when the fee is charged per distance travelled, false for a fixed fee.
   final bool perDistance;
+  /// Creates a travel fee configuration.
   const TravelFeeConfig({
     required this.productId,
     required this.name,
@@ -22,11 +26,20 @@ class TravelFeeConfig {
 /// A travel fee line the technician added by hand, held aside while the visit
 /// is completed (see [TaskProductService.releaseManualTravelFee]).
 class ManualTravelFee {
+  /// Quantity of the removed fee line(s), summed.
   final double qty;
+  /// Unit price of the removed fee line.
   final double price;
+  /// Creates a record of a manually added travel fee.
   const ManualTravelFee(this.qty, this.price);
 }
 
+/// Reads and writes the material (product) lines of a task (Odoo 17-19) or a visit
+/// (Odoo 20 Planning), as `sale.order.line` records on the linked sale order, plus
+/// product search and the Odoo 20 travel fee handling.
+///
+/// Every call returns plain values; failures are reported as null/false/empty
+/// unless a method says otherwise.
 class TaskProductService {
   /// Fetches the FSM material lines for this task.
   /// Resolves the sale_order_id from the task first, then reads lines
@@ -34,14 +47,14 @@ class TaskProductService {
   Future<List<TaskProductLine>> fetchLines(int taskId) async {
     if (await FsmGateway.isPlanning()) return _fetchLinesPlanning(taskId);
     try {
-      /// Pin an explicit company context for every call below so this read
-      /// always agrees with the context addLine() used to write — otherwise
-      /// a drifted ambient company context can hide a just-created order/line
+      // Pin an explicit company context for every call below so this read
+      // always agrees with the context addLine() used to write — otherwise
+      // a drifted ambient company context can hide a just-created order/line
       /// behind Odoo's multi-company record rules.
       final companyId = await OdooSessionManager.getSelectedCompanyId();
       final allowedCompanyIds = companyId != null ? [companyId] : null;
 
-      /// Step 1: get sale_order_id from the task
+      // Step 1: get sale_order_id from the task
       final taskRes = await OdooSessionManager.callKwWithCompany(
         {
           'model': 'project.task',
@@ -67,10 +80,10 @@ class TaskProductService {
       }
       if (orderId == null) return [];
 
-      /// Step 2: read lines from the sale order, scoped to this task —
-      /// a single sale order can be shared by several FSM tasks, so we must
-      /// filter by task_id (matching Odoo's own material-line computation)
-      /// rather than order_id alone.
+      // Step 2: read lines from the sale order, scoped to this task —
+      // a single sale order can be shared by several FSM tasks, so we must
+      // filter by task_id (matching Odoo's own material-line computation)
+      // rather than order_id alone.
       final result = await OdooSessionManager.callKwWithCompany(
         {
           'model': 'sale.order.line',
@@ -103,8 +116,7 @@ class TaskProductService {
           .whereType<Map<String, dynamic>>()
           .map(TaskProductLine.fromMap)
           .toList();
-    } catch (e) {
-      debugPrint('TaskProductService.fetchLines($taskId) failed: $e');
+    } catch (_) {
       rethrow;
     }
   }
@@ -174,15 +186,12 @@ class TaskProductService {
           .whereType<Map<String, dynamic>>()
           .map(TaskProductLine.fromMap)
           .toList();
-    } catch (e) {
-      debugPrint('TaskProductService._fetchLinesPlanning($slotId) failed: $e');
+    } catch (_) {
       rethrow;
     }
   }
 
-  /// Searches FSM-eligible products by name for typeahead.
-  /// Matches the domain used by action_fsm_view_material:
-  ///   consumable products OR (service + delivery invoicing + manual service_type)
+  /// Per-company cache of currency symbols, filled by the lookup below.
   static final Map<int, String> _currencySymbols = {};
 
   /// Symbol of the current company's currency (e.g. "$"), or '' if it
@@ -275,8 +284,7 @@ class TaskProductService {
         unitPrice: (p['list_price'] as num?)?.toDouble() ?? 0.0,
         perDistance: c['field_service_travel_fees_mode'] == 'distance',
       );
-    } catch (e) {
-      debugPrint('TaskProductService.fetchTravelFeeConfig failed: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -285,6 +293,7 @@ class TaskProductService {
   /// screen shows it once, then clears it.
   static String? lastTravelFeeNote;
 
+  /// Whether the visit [slotId] is under warranty (false when the server has no such field).
   Future<bool> _slotUnderWarranty(int slotId) async {
     final slotFields = await FsmGateway.slotFieldNames();
     if (!slotFields.contains('under_warranty')) return false;
@@ -315,9 +324,9 @@ class TaskProductService {
     try {
       final cfg = await fetchTravelFeeConfig();
       if (cfg == null || await _slotUnderWarranty(slotId)) return null;
-      final mine = (await _fetchLinesPlanning(slotId))
-          .where((l) => l.productId == cfg.productId)
-          .toList();
+      final mine = (await _fetchLinesPlanning(
+        slotId,
+      )).where((l) => l.productId == cfg.productId).toList();
       if (mine.isEmpty) return null;
 
       final fee = ManualTravelFee(
@@ -331,8 +340,7 @@ class TaskProductService {
         }
       }
       return fee;
-    } catch (e) {
-      debugPrint('TaskProductService.releaseManualTravelFee failed: $e');
+    } catch (_) {
       return null;
     }
   }
@@ -361,8 +369,7 @@ class TaskProductService {
         lastTravelFeeNote =
             'The travel fee you added could not be kept. Please add it again.';
       }
-    } catch (e) {
-      debugPrint('TaskProductService.restoreTravelFee failed: $e');
+    } catch (_) {
       lastTravelFeeNote =
           'The travel fee you added could not be kept. Please add it again.';
     }
@@ -384,6 +391,29 @@ class TaskProductService {
     return id == null ? 'Failed to add the travel fee.' : null;
   }
 
+  /// Makes `display_name` read "Screens (White, XS)" without the "[CODE]"
+  /// prefix, like the product lines already shown on the task.
+  static const Map<String, dynamic> _productNameContext = {
+    'display_default_code': false,
+  };
+
+  /// Every word typed must match the product's name or one of its variant
+  /// values, so "screens black" finds the Black variants of "Screens".
+  List<dynamic> _queryDomain(String query) {
+    final words = query.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    return [
+      for (final word in words) ...[
+        '|',
+        ['name', 'ilike', word],
+        ['product_template_variant_value_ids.name', 'ilike', word],
+      ],
+    ];
+  }
+
+  /// Domain for products that can be added as FSM material: sellable, active,
+  /// and either consumable or a manually delivered service. Matches the domain
+  /// used by Odoo's `action_fsm_view_material`: consumable products OR
+  /// (service + delivery invoicing + manual `service_type`).
   List<dynamic> _eligibleDomain() => [
     ['sale_ok', '=', true],
     ['active', '=', true],
@@ -405,7 +435,11 @@ class TaskProductService {
     try {
       final companyId = await OdooSessionManager.getSelectedCompanyId();
       if (companyId != null) {
-        out.add(['company_id', 'in', [companyId, false]]);
+        out.add([
+          'company_id',
+          'in',
+          [companyId, false],
+        ]);
       }
       final travel = await _cachedTravelConfig();
       if (travel != null) out.add(['id', '!=', travel.productId]);
@@ -413,11 +447,14 @@ class TaskProductService {
     return out;
   }
 
-  // The travel setup rarely changes: avoid two extra requests per keystroke.
+  /// The travel setup rarely changes: avoid two extra requests per keystroke.
   static TravelFeeConfig? _travelCacheValue;
+  /// Company the cached travel setup belongs to.
   static int? _travelCacheCompany;
+  /// When the travel setup was cached; entries expire after 10 minutes.
   static DateTime? _travelCacheAt;
 
+  /// Returns the travel fee setup for the selected company, reusing a cached copy for 10 minutes.
   Future<TravelFeeConfig?> _cachedTravelConfig() async {
     final company = await OdooSessionManager.getSelectedCompanyId();
     final at = _travelCacheAt;
@@ -433,21 +470,25 @@ class TaskProductService {
     return cfg;
   }
 
+  /// Searches eligible products for the typeahead (up to 20, by name).
+  ///
+  /// Returns an empty list on any error.
   Future<List<ProductSuggestion>> searchProducts(String query) async {
     try {
       final domain = [
         ..._eligibleDomain(),
         ...await _planningMaterialLimits(),
-        if (query.isNotEmpty) ['name', 'ilike', query],
+        ..._queryDomain(query),
       ];
       final result = await OdooSessionManager.callKwWithCompany({
         'model': 'product.product',
         'method': 'search_read',
         'args': [domain],
         'kwargs': {
-          'fields': ['id', 'name', 'list_price', 'uom_id'],
+          'fields': ['id', 'name', 'display_name', 'list_price', 'uom_id'],
           'limit': 20,
-          'order': 'name asc',
+          'order': 'name asc, id asc',
+          'context': _productNameContext,
         },
       });
       if (result is! List) return [];
@@ -455,8 +496,7 @@ class TaskProductService {
           .whereType<Map<String, dynamic>>()
           .map(ProductSuggestion.fromMap)
           .toList();
-    } catch (e) {
-      debugPrint('TaskProductService.searchProducts($query) failed: $e');
+    } catch (_) {
       return [];
     }
   }
@@ -481,8 +521,9 @@ class TaskProductService {
         ],
       ],
       'kwargs': {
-        'fields': ['id', 'name', 'list_price', 'uom_id'],
+        'fields': ['id', 'name', 'display_name', 'list_price', 'uom_id'],
         'limit': 1,
+        'context': _productNameContext,
       },
     });
     if (result is! List || result.isEmpty) return null;
@@ -507,13 +548,13 @@ class TaskProductService {
       );
     }
     try {
-      /// Pin one explicit company context for every call in this method —
-      /// must match what fetchLines() uses, otherwise the order/line just
-      /// created here can be invisible to the very next read.
+      // Pin one explicit company context for every call in this method —
+      // must match what fetchLines() uses, otherwise the order/line just
+      // created here can be invisible to the very next read.
       final companyId = await OdooSessionManager.getSelectedCompanyId();
       final allowedCompanyIds = companyId != null ? [companyId] : null;
 
-      /// Read sale_order_id and project_id from the task
+      // Read sale_order_id and project_id from the task
       final taskRes = await OdooSessionManager.callKwWithCompany(
         {
           'model': 'project.task',
@@ -535,7 +576,7 @@ class TaskProductService {
           ? (rawOrder[0] as num).toInt()
           : null;
 
-      /// No sale order yet — create one and link it to the task
+      // No sale order yet — create one and link it to the task
       if (orderId == null) {
         final rawPartner = taskRes.first['partner_id'];
         final int? partnerId = (rawPartner is List && rawPartner.isNotEmpty)
@@ -567,7 +608,7 @@ class TaskProductService {
         orderId = (newOrderId as num?)?.toInt();
         if (orderId == null) return null;
 
-        /// Link the new sale order back to the task
+        // Link the new sale order back to the task
         await OdooSessionManager.callKwWithCompany(
           {
             'model': 'project.task',
@@ -608,10 +649,7 @@ class TaskProductService {
         allowedCompanyIds: allowedCompanyIds,
       );
       return (newId as num?)?.toInt();
-    } catch (e) {
-      debugPrint(
-        'TaskProductService.addLine(taskId: $taskId, productId: $productId) failed: $e',
-      );
+    } catch (_) {
       return null;
     }
   }
@@ -697,9 +735,9 @@ class TaskProductService {
         );
       }
 
-      /// Same rule as Odoo 20's own product catalog: a visit under warranty
-      /// is not billed for materials, so the line is created at price 0
-      /// (the quantity still counts, and stock still moves).
+      // Same rule as Odoo 20's own product catalog: a visit under warranty
+      // is not billed for materials, so the line is created at price 0
+      // (the quantity still counts, and stock still moves).
       final underWarranty = slotRes.first['under_warranty'] == true;
 
       final vals = <String, dynamic>{
@@ -721,10 +759,7 @@ class TaskProductService {
         allowedCompanyIds: allowedCompanyIds,
       );
       return (newId as num?)?.toInt();
-    } catch (e) {
-      debugPrint(
-        'TaskProductService._addLinePlanning(slotId: $slotId, productId: $productId) failed: $e',
-      );
+    } catch (_) {
       return null;
     }
   }
@@ -746,8 +781,7 @@ class TaskProductService {
         'kwargs': {},
       });
       return true;
-    } catch (e) {
-      debugPrint('TaskProductService.updateLine($lineId) failed: $e');
+    } catch (_) {
       return false;
     }
   }
@@ -768,7 +802,7 @@ class TaskProductService {
         'kwargs': {},
       });
 
-      /// Attempt hard delete; ignore error if Odoo already removed it or disallows it
+      // Attempt hard delete; ignore error if Odoo already removed it or disallows it
       try {
         await OdooSessionManager.callKwWithCompany({
           'model': 'sale.order.line',
@@ -778,12 +812,11 @@ class TaskProductService {
           ],
           'kwargs': {},
         });
-      } catch (e) {
-        /// Line may have been auto-removed by qty=0 write or order is locked — that's fine
+      } catch (_) {
+        // Line may have been auto-removed by qty=0 write or order is locked — that's fine
       }
       return true;
-    } catch (e) {
-      debugPrint('TaskProductService.deleteLine($lineId) failed: $e');
+    } catch (_) {
       return false;
     }
   }

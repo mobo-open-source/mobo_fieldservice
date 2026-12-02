@@ -5,6 +5,11 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 import '../model/timesheet_entry_model.dart';
 import '../pages/timesheet_detail_screen.dart';
 
+/// List card for one [TimesheetEntry]: task, hours badge, project, shift,
+/// description and date.
+///
+/// Tapping opens the detail screen and calls [onChanged] if the entry was
+/// edited or deleted there.
 class TimesheetCard extends StatelessWidget {
   final TimesheetEntry entry;
   final bool isDark;
@@ -17,6 +22,8 @@ class TimesheetCard extends StatelessWidget {
     this.onChanged,
   });
 
+  /// Builds the tappable card; rows without data (project, shift, description)
+  /// are omitted.
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -47,13 +54,15 @@ class TimesheetCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              /// Row 1 — task name + hours badge
+              // Row 1 — task name + hours badge
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Text(
-                      entry.taskName.isEmpty ? 'No Task' : entry.taskName,
+                      // The task, else blank -- never a "No Task"
+                      // placeholder or the shift's name.
+                      entry.title,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -81,7 +90,7 @@ class TimesheetCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              /// Row 2 — project name
+              // Row 2 — project name
               if (entry.projectName.isNotEmpty) ...[
                 Text(
                   entry.projectName,
@@ -92,7 +101,33 @@ class TimesheetCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              /// Row 3 — description
+              // Odoo 20 — which shift of the task the time was logged
+              // on (a task can have several). Not shown without a task.
+              if (entry.shiftLine.isNotEmpty) ...[
+                Row(
+                  children: [
+                    Icon(
+                      Icons.event_note_outlined,
+                      size: 14,
+                      color: isDark ? Colors.white60 : Colors.black54,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        entry.shiftLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+              ],
+              // Row 3 — description
               if (entry.description.isNotEmpty) ...[
                 Text(
                   entry.description,
@@ -105,7 +140,7 @@ class TimesheetCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              /// Row 4 — date
+              // Row 4 — date
               Row(
                 children: [
                   HugeIcon(
@@ -130,6 +165,8 @@ class TimesheetCard extends StatelessWidget {
     );
   }
 
+  /// Formats a `YYYY-MM-DD` string as e.g. `Feb 3, 2025`; returns [date]
+  /// unchanged when it cannot be parsed.
   String _formatDate(String date) {
     final dt = DateTime.tryParse(date);
     if (dt == null) return date;

@@ -43,6 +43,8 @@ class LoadingWidget extends StatelessWidget {
   /// affects semantics; the widget itself does not pop routes. Keep false for blocking overlays.
   final bool barrierDismissible;
 
+  /// Builds the loader inline, or, when [overlay] is true, a dimmed barrier with
+  /// a centred card holding the loader and [message].
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -53,10 +55,10 @@ class LoadingWidget extends StatelessWidget {
 
     if (!overlay) return loader;
 
-    /// Overlay mode: dimmed barrier with a card, similar to LoadingDialog
+    // Overlay mode: dimmed barrier with a card, similar to LoadingDialog
     return Stack(
       children: [
-        /// Barrier
+        // Barrier
         Semantics(
           container: true,
           label: 'Loading overlay',
@@ -65,7 +67,7 @@ class LoadingWidget extends StatelessWidget {
             color: Colors.black.withOpacity(0.2),
           ),
         ),
-        /// Centered card
+        // Centered card
         Center(
           child: Card(
             color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
@@ -99,6 +101,8 @@ class LoadingWidget extends StatelessWidget {
     );
   }
 
+  /// Builds the inline variant: the animation with the optional message below,
+  /// scaled down to fit the available space.
   Widget _buildLoader(Color resolvedColor, bool isDark) {
     return Center(
       child: FittedBox(
@@ -124,9 +128,11 @@ class LoadingWidget extends StatelessWidget {
     );
   }
 
+  /// Returns the animation for [variant], or a static hourglass icon when
+  /// [reduceMotion] is set.
   Widget _buildAnimated(Color resolvedColor, bool isDark) {
     if (reduceMotion) {
-      /// Static, low-motion fallback
+      // Static, low-motion fallback
       return Icon(Icons.hourglass_empty_rounded, color: resolvedColor, size: size);
     }
 

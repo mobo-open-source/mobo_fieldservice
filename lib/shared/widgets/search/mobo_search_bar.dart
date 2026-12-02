@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
@@ -12,12 +11,19 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 /// solid when a filter is active. Use this instead of ad-hoc per-screen
 /// search bars so every list view looks and behaves the same.
 class MoboSearchBar extends StatefulWidget {
+  /// Controller holding the search text; its changes also refresh the clear button.
   final TextEditingController controller;
+  /// Placeholder text shown while the field is empty.
   final String hintText;
+  /// Called when the filter button is tapped; the button is hidden when null.
   final VoidCallback? onFilterTap;
+  /// Called with the search text after typing pauses, on submit, or on clear.
   final ValueChanged<String>? onChanged;
+  /// Whether the field and filter button ignore user input.
   final bool readOnly;
+  /// Whether a filter is currently applied.
   final bool hasActiveFilter;
+  /// Whether a thin outline is drawn around the field and filter button.
   final bool showBorder;
 
   const MoboSearchBar({
@@ -35,9 +41,11 @@ class MoboSearchBar extends StatefulWidget {
   State<MoboSearchBar> createState() => _MoboSearchBarState();
 }
 
+/// State for [MoboSearchBar]; debounces text changes before reporting them.
 class _MoboSearchBarState extends State<MoboSearchBar> {
   // Matches the reference apps' design drop-shadow: X 3, Y 11, blur 8.5,
   // spread -3, black @ 4%.
+  /// Soft drop shadow applied to the field and filter button in light mode.
   static final List<BoxShadow> _designShadow = [
     BoxShadow(
       color: Colors.black.withValues(alpha: 0.04),
@@ -47,7 +55,9 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
     ),
   ];
 
+  /// Height of the field and the side length of the filter button.
   static const double _height = 48;
+  /// Corner radius of the field and the filter button.
   static const double _radius = 12;
 
   // How long to wait after the user stops typing before actually searching.
@@ -56,7 +66,9 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
   // broader query could resolve *after* a newer one (or after the field was
   // cleared) and silently overwrite it with outdated results. Waiting for
   // typing to pause collapses a whole word into a single request.
+  /// Pause after the last keystroke before the search callback fires.
   static const Duration _debounce = Duration(milliseconds: 450);
+  /// Pending debounce timer, cancelled on each new keystroke, submit, clear and dispose.
   Timer? _debounceTimer;
 
   @override
@@ -81,8 +93,10 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
     super.dispose();
   }
 
+  /// Rebuilds so the clear button follows the controller text.
   void _rebuild() => setState(() {});
 
+  /// Schedules [MoboSearchBar.onChanged] after the debounce delay, replacing any pending call.
   void _onFieldChanged(String value) {
     // The controller listener above (`_rebuild`) already redraws the clear
     // button as soon as the text changes; only the actual search callback
@@ -91,6 +105,7 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
     _debounceTimer = Timer(_debounce, () => widget.onChanged?.call(value));
   }
 
+  /// Clears the text and immediately reports an empty query.
   void _clear() {
     _debounceTimer?.cancel();
     widget.controller.clear();
@@ -120,6 +135,7 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
     );
   }
 
+  /// Builds the rounded text field with the search icon and a clear button when non-empty.
   Widget _buildSearchField(
     bool isDark,
     Color surface,
@@ -196,8 +212,10 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
     );
   }
 
+  /// Builds the square filter button next to the field.
   Widget _buildFilterButton(bool isDark, Color surface) {
-    final iconColor = isDark ? Colors.white : AppColors.textPrimary;
+    // Same funnel icon, size and ink as the Mobo Events app's filter button.
+    final iconColor = isDark ? Colors.white70 : const Color(0xFF5F5F5F);
 
     return Container(
       width: _height,
@@ -222,11 +240,10 @@ class _MoboSearchBarState extends State<MoboSearchBar> {
           borderRadius: BorderRadius.circular(_radius),
           onTap: widget.readOnly ? null : widget.onFilterTap,
           child: Center(
-            child: SvgPicture.asset(
-              'assets/icons/new_filter.svg',
-              width: 18,
-              height: 18,
-              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+            child: Icon(
+              Icons.filter_alt_outlined,
+              size: 22,
+              color: iconColor,
             ),
           ),
         ),

@@ -13,6 +13,11 @@ import '../../../shared/widgets/connection_status_widget.dart';
 import '../widgets/profile_header_card.dart';
 import '../widgets/switch_account_widget.dart';
 import '../../../shared/widgets/sheets/image_source_action_sheet.dart';
+/// "Configuration" screen reachable from the profile entry point.
+///
+/// Shows the signed-in user's header card (opening the full profile details) and
+/// quick actions for settings, switching accounts and logging out. Pull to
+/// refresh reloads the profile from Odoo.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -20,7 +25,9 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// State for [ProfileScreen]; triggers the initial profile load and handles avatar picking.
 class _ProfileScreenState extends State<ProfileScreen> {
+  /// Picker used to choose a new profile picture from the camera or gallery.
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -31,6 +38,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  /// Picks an image from [source], uploads it as the profile picture and reports the outcome in a snackbar.
+  ///
+  /// The image is downscaled (max width 600, quality 80) and sent to the provider
+  /// as base64.
   Future<void> _pickImageFromSource(ImageSource source) async {
     try {
       final picked = await _picker.pickImage(
@@ -66,10 +77,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// Opens the camera/gallery chooser, which continues in [_pickImageFromSource].
   void _showImageSourceActionSheet() {
     showImageSourceActionSheet(context, onSourceSelected: _pickImageFromSource);
   }
 
+  /// Builds the screen according to the provider state: shimmer while loading, a connection or error panel when no profile data is available, otherwise the profile header and quick actions.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -104,15 +117,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           }
 
           if (provider.userData == null) {
-            /// `serverUnreachable`/the message shown here reflect what
-            /// `fetchUserProfile()` actually observed (see
-            /// `ProfileProvider.isConnectivityFailure`), instead of always
-            /// claiming "Server Unreachable" just because `userData` is
-            /// still null -- that's equally true while a fetch hasn't
-            /// completed yet, or when it failed for a real, non-connectivity
-            /// reason (an access error, an invalid field on this server,
-            /// etc.), neither of which is an honest "check your internet
-            /// connection" situation.
+            // `serverUnreachable`/the message shown here reflect what
+            // `fetchUserProfile()` actually observed (see
+            // `ProfileProvider.isConnectivityFailure`), instead of always
+            // claiming "Server Unreachable" just because `userData` is
+            // still null -- that's equally true while a fetch hasn't
+            // completed yet, or when it failed for a real, non-connectivity
+            // reason (an access error, an invalid field on this server,
+            // etc.), neither of which is an honest "check your internet
+            // connection" situation.
             return ConnectionStatusWidget(
               serverUnreachable: provider.isConnectivityFailure,
               customMessage: provider.isConnectivityFailure
@@ -164,6 +177,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Builds the rounded card listing the Settings, Switch Account and Logout rows.
   Widget _buildQuickActionsSection(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? Colors.grey[850] : Colors.white;
@@ -234,11 +248,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       size: 22,
                       color: const Color(0xFFD32F2F),
                     ),
-                    title: Text(
+                    // Red title in both themes; the description is grey
+                    // like every other row's.
+                    title: const Text(
                       'Logout',
                       style: TextStyle(
-                        color: isDark ? Colors.white : const Color(0xFFD32F2F),
-                        fontWeight: FontWeight.normal,
+                        color: Color(0xFFD32F2F),
+                        fontWeight: FontWeight.w600,
                         fontSize: 16,
                       ),
                     ),
@@ -263,6 +279,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// call last):` ...). Keep only what's actually readable, and cap the
   /// length regardless as a hard backstop so this can never overflow the
   /// error card no matter what a future caught exception looks like.
+  /// Returns a short, readable version of [raw], or null when it is empty.
+  ///
+  /// Keeps the first paragraph only (dropping any trailing traceback) and
+  /// truncates it to 220 characters.
   String? _shortenError(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     var message = raw.split('\n\n').first.trim();
@@ -273,6 +293,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return message;
   }
 
+  /// Builds the skeleton placeholder (header card and two action rows) shown while the profile loads.
   Widget _buildLoadingShimmer(bool isDark) {
     final shimmerBase = isDark ? Colors.grey[800]! : Colors.grey[300]!;
     final shimmerHighlight = isDark ? Colors.grey[700]! : Colors.grey[100]!;
@@ -287,7 +308,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            /// Header card shimmer
+            // Header card shimmer
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -356,7 +377,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            /// Quick actions shimmer
+            // Quick actions shimmer
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(

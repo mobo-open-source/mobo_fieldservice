@@ -4,6 +4,9 @@ import 'package:lottie/lottie.dart';
 import '../../model/task_model.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Converts the HTML of an Odoo `html` field into readable plain text.
+/// Block tags become line breaks, list items get a bullet, remaining tags are
+/// removed, common entities are decoded and runs of blank lines are collapsed.
 String _stripHtml(String html) {
   var text = html
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
@@ -25,8 +28,13 @@ String _stripHtml(String html) {
   return text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 }
 
+/// Body of the task detail "Description" tab.
+/// Shows the task description as selectable plain text, or an empty-state
+/// illustration when the task has no description.
 class DescriptionContent extends StatelessWidget {
+  /// Task whose description is displayed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const DescriptionContent({
     super.key,
@@ -35,6 +43,8 @@ class DescriptionContent extends StatelessWidget {
   });
 
   @override
+  /// Builds the empty state when [TaskModel.description] strips down to nothing,
+  /// otherwise the description inside a rounded, selectable text box.
   Widget build(BuildContext context) {
     final plain = _stripHtml(task.description);
 

@@ -5,13 +5,20 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 /// Centralized connectivity service to check device network status and real internet access.
 class ConnectivityService {
   ConnectivityService._();
+  /// Shared singleton instance.
   static final ConnectivityService instance = ConnectivityService._();
 
+  /// Platform plugin reporting the network type (wifi, mobile, none).
   final Connectivity _connectivity = Connectivity();
+  /// Broadcasts real internet reachability changes.
   final StreamController<bool> _internetController = StreamController<bool>.broadcast();
+  /// Broadcasts changes in whether the monitored Odoo server is reachable.
   final StreamController<bool> _serverController = StreamController<bool>.broadcast();
+  /// Last known result of the internet probe.
   bool _lastInternetReachable = false;
-  bool _lastServerReachable = true; /// default optimistic until checked
+  /// Last known result of the server probe; optimistic until the first check.
+  bool _lastServerReachable = true; // default optimistic until checked
+  /// URL of the Odoo server being monitored, or null when none is set.
   String? _currentServerUrl;
 
   /// Listen to real internet reachability changes (not just network type)
@@ -20,9 +27,12 @@ class ConnectivityService {
   /// Listen to current server reachability changes. Emits true when reachable, false otherwise.
   Stream<bool> get onServerChanged => _serverController.stream;
 
-  /// Start monitoring connectivity (idempotent)
+  /// Starts monitoring connectivity: probes internet and server reachability
+  /// now and again on every connectivity change.
+  ///
+  /// Each call registers a new listener, so call it once (see `AppEntry`).
   void startMonitoring() {
-    /// Initial probe
+    // Initial probe
     _probeInternet();
     _probeServer();
     _connectivity.onConnectivityChanged.listen((List<ConnectivityResult> results) async {
@@ -31,6 +41,7 @@ class ConnectivityService {
     });
   }
 
+  /// Re-checks internet access and emits on [onInternetChanged] only when the state changed.
   Future<void> _probeInternet() async {
     final reachable = await hasInternetAccess();
     if (reachable != _lastInternetReachable) {
@@ -39,12 +50,16 @@ class ConnectivityService {
     }
   }
 
+  /// Re-checks whether the current server is reachable and emits on [onServerChanged] only when
+  /// the state changed.
+  ///
+  /// When the internet is down the server is assumed unreachable without a network request.
   Future<void> _probeServer() async {
     final url = _currentServerUrl;
     if (url == null) return;
-    /// Only meaningful to probe server if we have internet
+    // Only meaningful to probe server if we have internet
     if (!_lastInternetReachable) {
-      /// When internet is down, we implicitly consider server unreachable, but we don't spam stream unless state changes
+      // When internet is down, we implicitly consider server unreachable, but we don't spam stream unless state changes
       if (_lastServerReachable != false) {
         _lastServerReachable = false;
         _serverController.add(false);
@@ -112,7 +127,7 @@ class ConnectivityService {
   /// Set current server URL to be monitored for reachability. Pass null to clear.
   void setCurrentServerUrl(String? serverUrl) {
     _currentServerUrl = serverUrl;
-    /// Re-probe when server changes
+    // Re-probe when server changes
     _probeServer();
   }
 
@@ -120,14 +135,18 @@ class ConnectivityService {
   bool get lastKnownServerReachable => _currentServerUrl == null ? true : _lastServerReachable;
 }
 
+/// Thrown when the device has no network or no real internet access.
 class NoInternetException implements Exception {
+  /// Description of the failure.
   final String message;
   NoInternetException(this.message);
   @override
   String toString() => 'NoInternetException: $message';
 }
 
+/// Thrown when the Odoo server host cannot be resolved or reached.
 class ServerUnreachableException implements Exception {
+  /// Description of the failure.
   final String message;
   ServerUnreachableException(this.message);
   @override

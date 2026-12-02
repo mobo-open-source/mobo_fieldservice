@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -22,6 +23,8 @@ import 'task_section_widgets.dart';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
+/// Formats an Odoo date/datetime value as `Mon D, YYYY`.
+/// Returns an empty string for null/`false` (Odoo's empty value) and the raw text when it is too short to be a date.
 String _fmtDate(dynamic v) {
   if (v == null || v == false) return '';
   final s = v.toString();
@@ -37,6 +40,7 @@ String _fmtDate(dynamic v) {
   return '${months[(m - 1).clamp(0, 11)]} $d, ${parts[0]}';
 }
 
+/// Formats a decimal-hours value (number or numeric string) as `Xh Ym`, rounded to the nearest minute.
 String _fmtDuration(dynamic v) {
   final h = (v is num) ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
   final totalMinutes = (h * 60).round();
@@ -66,18 +70,106 @@ String _editHoursText(double hours) {
   return text;
 }
 
+/// Extracts the display name from an Odoo many2one value (`[id, name]`), or an empty string if unset.
 String _userName(dynamic v) {
   if (v is List && v.length >= 2) return v[1].toString();
   return '';
 }
 
+/// Who the line is booked for: its employee (what the edit form changes),
+/// falling back to the user. The user alone isn't enough — Odoo clears a
+/// line's user when its employee has no linked user, so changing the
+/// employee to such a person left the Employee column blank.
+String _employeeName(Map<String, dynamic> line) {
+  final employee = _userName(line['employee_id']);
+  return employee.isNotEmpty ? employee : _userName(line['user_id']);
+}
+
+/// Formats [d] as a zero-padded `YYYY-MM-DD` string, the format Odoo expects for date fields.
 String _isoDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// A timesheet line typed in before its task exists: the Timesheets section
+/// of the Odoo 20 Create Task screen (the web's task form has the same tab,
+/// and saves its lines together with the new task).
+class PendingTimesheetLine {
+  /// Id of the employee the line is booked for, or null when none could be resolved.
+  final int? employeeId;
+  /// Display name of [employeeId].
+  final String employeeName;
+  /// Day the work was done.
+  final DateTime date;
+  /// Free-text description of the work (may be blank).
+  final String description;
+  /// Duration in decimal hours.
+  final double hours;
+
+  const PendingTimesheetLine({
+    required this.employeeId,
+    required this.employeeName,
+    required this.date,
+    required this.description,
+    required this.hours,
+  });
+
+  /// The `account.analytic.line` values for one `[0, 0, vals]` command of
+  /// the new task's `timesheet_ids`. A blank description is left for Odoo
+  /// to fill (it writes "/", as the web does).
+  Map<String, dynamic> toVals({required int projectId}) => {
+    'date': _isoDate(date),
+    'name': description.trim(),
+    'unit_amount': hours,
+    'project_id': projectId,
+    'employee_id': ?employeeId,
+  };
+
+  /// The row shape the Add / Edit sheet edits.
+  Map<String, dynamic> toSheetEntry() => {
+    'id': 0,
+    'name': description,
+    'unit_amount': hours,
+    'date': _isoDate(date),
+    if (employeeId != null) 'employee_id': [employeeId, employeeName],
+  };
+
+  /// [date] formatted for display, e.g. `Mar 5, 2026`.
+  String get dateLabel => _fmtDate(_isoDate(date));
+  /// [hours] formatted for display, e.g. `1h 30m`.
+  String get durationLabel => _fmtDuration(hours);
+}
+
+/// Opens the same Add / Edit Timesheet Entry sheet as the Timesheet tab,
+/// but nothing is saved: the sheet hands the line back (for a task that is
+/// still being created).
+Future<PendingTimesheetLine?> showPendingTimesheetSheet(
+  BuildContext context, {
+  required bool isDark,
+  PendingTimesheetLine? existing,
+}) {
+  return showModalBottomSheet<PendingTimesheetLine>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _TimesheetFormSheet(
+      isDark: isDark,
+      taskId: 0,
+      existing: existing?.toSheetEntry(),
+      onSaved: () {},
+      pending: true,
+    ),
+  );
+}
+
 // ── main widget ───────────────────────────────────────────────────────────────
 
+/// Body of the task detail "Timesheet" tab.
+/// Lists the task's timesheet lines in a horizontally scrollable table with
+/// edit/delete actions and an add button, and handles the module-unavailable case.
 class TimesheetContent extends StatefulWidget {
+  /// Task whose timesheet lines are listed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
   /// Called after a timesheet entry is added, edited, or deleted — lets the
   /// parent (`TaskDetailScreen`) re-fetch the task itself, since
@@ -99,10 +191,21 @@ class TimesheetContent extends StatefulWidget {
   State<TimesheetContent> createState() => _TimesheetContentState();
 }
 
+/// State for [TimesheetContent]: owns the loaded lines and the add/edit/delete flows.
 class _TimesheetContentState extends State<TimesheetContent> {
+  /// Service used to read and write timesheet lines.
   final _svc = TaskService();
+  /// Timesheet lines (`account.analytic.line` rows), or null until loaded.
   List<Map<String, dynamic>>? _entries;
+  /// True while lines are being (re)loaded, which shows the skeleton.
   bool _loading = true;
+
+  /// False only when the server genuinely can't record timesheets (the module
+  /// isn't installed). A task that simply has no entries -- or whose project
+  /// has timesheets switched off -- is NOT this case and must never show the
+  /// "module not installed" text.
+  bool _timesheetsAvailable = true;
+  /// Controller shared by the horizontal scroll view and its always-visible scrollbar.
   final ScrollController _horizontalController = ScrollController();
 
   @override
@@ -117,12 +220,22 @@ class _TimesheetContentState extends State<TimesheetContent> {
     super.dispose();
   }
 
+  /// Loads the timesheet lines and whether timesheets are available on the server, in parallel.
   Future<void> _load() async {
     setState(() => _loading = true);
-    final data = await _svc.fetchTimesheets(widget.task.id);
-    if (mounted) setState(() { _entries = data; _loading = false; });
+    final results = await Future.wait<Object?>([
+      _svc.fetchTimesheets(widget.task.id),
+      TimesheetAvailabilityService.isAvailable(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _entries = results[0] as List<Map<String, dynamic>>?;
+      _timesheetsAvailable = results[1] as bool;
+      _loading = false;
+    });
   }
 
+  /// Opens the Add Timesheet Entry sheet for this task.
   void _showAddSheet() {
     showModalBottomSheet(
       context: context,
@@ -137,6 +250,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
     );
   }
 
+  /// Opens the Edit Timesheet Entry sheet pre-filled with [entry].
   void _showEditSheet(Map<String, dynamic> entry) {
     showModalBottomSheet(
       context: context,
@@ -173,6 +287,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
     });
   }
 
+  /// Asks for confirmation, then deletes [entry] and refreshes the tab and the parent's hours.
   Future<void> _delete(Map<String, dynamic> entry) async {
     final confirm = await CommonDialog.confirm(
       context,
@@ -196,6 +311,8 @@ class _TimesheetContentState extends State<TimesheetContent> {
   }
 
   @override
+  /// Builds the add header and either the empty/unavailable card or the timesheet table.
+  /// Shows a skeleton while loading.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
 
@@ -212,19 +329,26 @@ class _TimesheetContentState extends State<TimesheetContent> {
           addLabel: 'Add Timesheet',
           onAdd: _showAddSheet,
           isDark: isDark,
-          showAddButton: widget.task.displayTimesheetTimer,
+          showAddButton: widget.task.allowTimesheets && _timesheetsAvailable,
         ),
 
         // ── Empty state ──────────────────────────────────────────────────────
+        // No entries is just "No Timesheet Entries". The "module not
+        // installed" explanation is reserved for a server that really lacks
+        // the module (see [_load]) -- it used to be
+        // shown whenever the task's project had timesheets switched off.
         if (entries.isEmpty)
           TaskEmptyCard(
             icon: HugeIcons.strokeRoundedClock01,
-            title: widget.task.displayTimesheetTimer
+            title: _timesheetsAvailable
                 ? 'No Timesheet Entries'
                 : 'Timesheets Not Available',
-            subtitle: widget.task.displayTimesheetTimer
+            subtitle: !_timesheetsAvailable
+                ? TimesheetAvailabilityService.unavailableMessage
+                : widget.task.allowTimesheets
                 ? 'No timesheet entries have been logged for this task.'
-                : TimesheetAvailabilityService.unavailableMessage,
+                : 'No timesheet entries have been logged for this task, and '
+                      'timesheets are turned off for its project.',
             isDark: isDark,
           )
 
@@ -240,20 +364,23 @@ class _TimesheetContentState extends State<TimesheetContent> {
                   thickness: WidgetStateProperty.all(6),
                   radius: const Radius.circular(5),
                   thumbColor: WidgetStateProperty.all(
-                      isDark ? Colors.grey[600] : Colors.grey[400]),
+                      isDark ? Colors.grey[500] : AppColors.primary.withValues(alpha: 0.6)),
                   trackColor: WidgetStateProperty.all(
-                      isDark ? Colors.grey[800] : Colors.grey[100]),
+                      isDark ? Colors.grey[800] : Colors.grey[200]),
                   trackBorderColor: WidgetStateProperty.all(
-                      isDark ? Colors.grey[700] : Colors.grey[100]),
+                      isDark ? Colors.grey[700] : Colors.grey[300]),
                   interactive: true,
-                  crossAxisMargin: 4,
-                  mainAxisMargin: 8,
                 ),
               ),
-              child: SingleChildScrollView(
+              child: Scrollbar(
                 controller: _horizontalController,
-                scrollDirection: Axis.horizontal,
-                child: Container(
+                thumbVisibility: true,
+                trackVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.cardDark : Colors.white,
                     borderRadius: BorderRadius.circular(6),
@@ -313,7 +440,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
                         ...entries.asMap().entries.map((e) {
                           final index = e.key;
                           final line  = e.value;
-                          final user  = _userName(line['user_id']);
+                          final user  = _employeeName(line);
                           final date  = _fmtDate(line['date']);
                           final desc  = line['name']?.toString() ?? '';
                           final descDisplay = (desc.isEmpty || desc == '/') ? '—' : desc;
@@ -358,16 +485,16 @@ class _TimesheetContentState extends State<TimesheetContent> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       _ActionBtn(
-                                        icon: Icons.edit_outlined,
+                                        icon: HugeIcons.strokeRoundedPencilEdit02,
                                         color: isDark
-                                            ? Colors.white54
-                                            : Colors.black45,
+                                            ? Colors.white
+                                            : Colors.black87,
                                         onTap: () => _showEditSheet(line),
                                       ),
                                       const SizedBox(width: 4),
                                       _ActionBtn(
-                                        icon: Icons.delete_outline,
-                                        color: Colors.red,
+                                        icon: HugeIcons.strokeRoundedDelete02,
+                                        color: AppColors.statusRed,
                                         onTap: () => _delete(line),
                                       ),
                                     ],
@@ -384,10 +511,12 @@ class _TimesheetContentState extends State<TimesheetContent> {
               ),
             ),
           ),
+          ),
       ],
     );
   }
 
+  /// Builds a table header cell showing [text].
   TableCell _headerCell(String text, bool isDark) => TableCell(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -402,6 +531,7 @@ class _TimesheetContentState extends State<TimesheetContent> {
         ),
       );
 
+  /// Builds a table body cell showing [text], optionally tinted with [color].
   TableCell _dataCell(String text, bool isDark, {Color? color}) => TableCell(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -421,9 +551,13 @@ class _TimesheetContentState extends State<TimesheetContent> {
 
 // ── small icon action button ──────────────────────────────────────────────────
 
+/// Compact tappable icon used for the edit/delete actions in a timesheet row.
 class _ActionBtn extends StatelessWidget {
-  final IconData icon;
+  /// HugeIcons icon data to draw.
+  final List<List<dynamic>> icon;
+  /// Icon colour.
   final Color color;
+  /// Called when the icon is tapped.
   final VoidCallback onTap;
   const _ActionBtn({required this.icon, required this.color, required this.onTap});
 
@@ -434,7 +568,7 @@ class _ActionBtn extends StatelessWidget {
       borderRadius: BorderRadius.circular(6),
       child: Padding(
         padding: const EdgeInsets.all(4),
-        child: Icon(icon, size: 18, color: color),
+        child: HugeIcon(icon: icon, size: 20, color: color),
       ),
     );
   }
@@ -442,48 +576,77 @@ class _ActionBtn extends StatelessWidget {
 
 // ── add / edit bottom sheet ───────────────────────────────────────────────────
 
+/// Bottom sheet form to add or edit a timesheet line (employee, date, description, duration).
+/// When [pending] is set it returns the line instead of saving it.
 class _TimesheetFormSheet extends StatefulWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Task the new line is created for (unused when [pending] or editing).
   final int taskId;
+  /// Line being edited, or null when adding a new one.
   final Map<String, dynamic>? existing;
+  /// Called after a line has been created or updated successfully.
   final VoidCallback onSaved;
+
+  /// Return the line ([PendingTimesheetLine]) instead of saving it -- see
+  /// [showPendingTimesheetSheet].
+  final bool pending;
 
   const _TimesheetFormSheet({
     required this.isDark,
     required this.taskId,
     this.existing,
     required this.onSaved,
+    this.pending = false,
   });
 
   @override
   State<_TimesheetFormSheet> createState() => _TimesheetFormSheetState();
 }
 
+/// State for [_TimesheetFormSheet]: form controllers, validation errors and employee picker data.
 class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
+  /// Service used to resolve employees and to save the line.
   final _svc       = TaskService();
+  /// Controller for the description field.
   final _descCtrl  = TextEditingController();
+  /// Holds the chosen duration as decimal hours text; set by the duration picker.
   final _hoursCtrl = TextEditingController();
+  /// Selected work date, defaulting to today.
   DateTime _date   = DateTime.now();
+  /// True while the save request is in flight.
   bool _saving     = false;
 
   // inline validation errors (shown after first attempt)
+  /// True after the first save attempt, so errors only appear once the user tried to submit.
   bool _submitted = false;
+  /// Validation message for the duration, or null.
   String? _hoursError;
+  /// Validation message for the employee, or null.
   String? _employeeError;
 
   // employee picker state
+  /// True until the employee list / current employee has been resolved.
   bool _loadingEmployees = true;
+  /// Whether the user may book time for any employee (managers) rather than only themself.
   bool _canSelectEmployee = false;
+  /// Employees offered in the picker (only loaded when [_canSelectEmployee]).
   List<Map<String, dynamic>> _employees = [];
+  /// Id of the chosen employee.
   int? _selectedEmployeeId;
+  /// Display name of the chosen employee.
   String _selectedEmployeeName = '';
+  /// Employee record backing the typeahead field's selection.
   Map<String, dynamic>? _selectedEmployee;
+  /// Odoo server base URL (no trailing slash), used to build employee image URLs.
   String _serverUrl = '';
+  /// Session id sent as a cookie when loading employee images.
   String _sessionCookie = '';
 
+  /// Whether an existing line is being edited rather than a new one added.
   bool get _isEdit => widget.existing != null;
 
-  // button active only when hours filled + employee resolved
+  /// button active only when hours filled + employee resolved
   bool get _isFormValid {
     final h = double.tryParse(_hoursCtrl.text.trim()) ?? 0;
     final employeeOk = !_canSelectEmployee || _selectedEmployeeId != null;
@@ -516,8 +679,11 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
     }
   }
 
+  /// Listener that rebuilds the sheet when the duration text changes (updates button state).
   void _rebuild() => setState(() {});
 
+  /// Resolves the session for image URLs and the employee selection.
+  /// Managers get the full employee list defaulting to their own employee; regular users are fixed to their own employee.
   Future<void> _initEmployee() async {
     // grab session for image URLs
     final session = await OdooSessionManager.getCurrentSession();
@@ -578,9 +744,11 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
     }
   }
 
+  /// Returns the URL of the avatar image of employee [id].
   String _empImageUrl(int id) =>
       '$_serverUrl/web/image/hr.employee/$id/image_128';
 
+  /// HTTP headers (session cookie) required to fetch employee avatar images.
   Map<String, String> get _imageHeaders =>
       _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
 
@@ -608,6 +776,9 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
     }
   }
 
+  /// Validates the duration and employee, then saves the line.
+  /// In pending mode it pops with a [PendingTimesheetLine]; otherwise it creates or updates
+  /// the line on the server and reports the result in a snackbar.
   Future<void> _save() async {
     setState(() => _submitted = true);
 
@@ -633,6 +804,21 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
     });
 
     if (hErr != null || eErr != null) return;
+
+    // The task doesn't exist yet: hand the line back, it is saved with it.
+    if (widget.pending) {
+      Navigator.pop(
+        context,
+        PendingTimesheetLine(
+          employeeId: _selectedEmployeeId,
+          employeeName: _selectedEmployeeName,
+          date: _date,
+          description: _descCtrl.text.trim(),
+          hours: double.parse(hoursText),
+        ),
+      );
+      return;
+    }
 
     setState(() => _saving = true);
 
@@ -678,6 +864,7 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
   }
 
   @override
+  /// Builds the form: employee, date, description, duration and the Cancel/Save buttons.
   Widget build(BuildContext context) {
     final isDark      = widget.isDark;
     final fillBg      = isDark ? AppColors.inputFillDark : const Color(0xFFF8F9FA);
@@ -690,6 +877,7 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
       titleColor: isDark ? Colors.white : Colors.black,
       closeIconColor: isDark ? Colors.white60 : Colors.black54,
       topPadding: 14,
+      filledCloseButton: false,
       child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -723,8 +911,7 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
                     child: Center(
                       child: SizedBox(
                         width: 18, height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: primaryColor),
+                        child: MoboLoader(color: primaryColor),
                       ),
                     ),
                   )
@@ -857,21 +1044,24 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: 52,
+                        height: 48,
                         child: OutlinedButton(
                           onPressed:
                               _saving ? null : () => Navigator.pop(context),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor:
-                                isDark ? Colors.white70 : Colors.black54,
-                            side: BorderSide(color: borderColor),
+                            foregroundColor: primaryColor,
+                            backgroundColor:
+                                isDark ? Colors.transparent : Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: const BorderSide(
+                                color: primaryColor, width: 1.5),
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           child: const Text(
                             'Cancel',
                             style: TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w600),
+                                fontSize: 16, fontWeight: FontWeight.w500),
                           ),
                         ),
                       ),
@@ -879,30 +1069,32 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: SizedBox(
-                        height: 52,
+                        height: 48,
                         child: ElevatedButton(
                           onPressed: (_isFormValid && !_saving) ? _save : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: primaryColor,
                             foregroundColor: Colors.white,
-                            disabledBackgroundColor:
-                                AppColors.buttonDisabledBg(isDark),
-                            disabledForegroundColor: AppColors.buttonDisabledFg,
+                            // Inactive: #BDBDBD + white text (grey[700] in
+                            // dark); Mobo while saving.
+                            disabledBackgroundColor: _saving
+                                ? primaryColor
+                                : isDark
+                                ? Colors.grey[700]!
+                                : const Color(0xFFBDBDBD),
+                            disabledForegroundColor: Colors.white,
                             elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
+                                borderRadius: BorderRadius.circular(12)),
                           ),
                           child: _saving
-                              ? const SizedBox(
-                                  width: 20, height: 20,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
+                              ? const ButtonLoading(label: 'Saving...')
                               : Text(
                                   _isEdit ? 'Save Changes' : 'Add Entry',
                                   style: const TextStyle(
                                       fontSize: 15,
-                                      fontWeight: FontWeight.w600),
+                                      fontWeight: FontWeight.bold),
                                 ),
                         ),
                       ),
@@ -917,7 +1109,9 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
 
 // ── shimmer ───────────────────────────────────────────────────────────────────
 
+/// Skeleton shown while the timesheet tab loads, mimicking the table rows.
 class _TimesheetShimmer extends StatelessWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const _TimesheetShimmer({required this.isDark});
 

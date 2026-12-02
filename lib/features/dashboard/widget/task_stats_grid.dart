@@ -9,9 +9,19 @@ import '../../../core/const/app_colors.dart';
 import '../../../features/map/provider/map_provider.dart';
 import '../../../features/tasks/model/task_filter.dart';
 import '../../../features/tasks/provider/task_provider.dart';
+import '../../../core/services/fsm_gateway.dart';
+import '../../shifts/model/shift_model.dart';
+import '../../shifts/provider/shift_list_provider.dart';
 import '../provider/task_stats_provider.dart';
+import '../../../core/services/odoo_session_manager.dart';
 import 'task_stats_shimmer.dart';
+import '../../../shared/widgets/cards/stat_tile.dart';
 
+/// "Task Overview" section of the dashboard: four count tiles and a performance card.
+///
+/// Reads [TaskStatsProvider]; shows a shimmer while loading and an error card with
+/// a retry button when the counts never loaded. Tapping a tile opens the matching
+/// filtered task (or shift) list.
 class TaskStatsGrid extends StatelessWidget {
   const TaskStatsGrid({super.key});
 
@@ -24,8 +34,22 @@ class TaskStatsGrid extends StatelessWidget {
           return const TaskStatsShimmer();
         }
 
-        final s = provider.stats;
         final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        // The counts never loaded: say so, instead of four zeros that look
+        // like real numbers.
+        if (!provider.isInitialized && provider.error != null) {
+          return _StatsError(
+            message: provider.error!,
+            isDark: isDark,
+            onRetry: () {
+              OdooSessionManager.recheckServer();
+              provider.fetch();
+            },
+          );
+        }
+
+        final s = provider.stats;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -38,67 +62,61 @@ class TaskStatsGrid extends StatelessWidget {
                 color: isDark ? Colors.white : AppColors.textPrimary,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 1.2,
+            StatGrid(
               children: [
-                _StatCard(
+                StatTile(
                   label: 'Active',
                   description: 'Currently in progress',
-                  count: s.activeTasks,
+                  value: AnimatedCount(
+                    value: s.activeTasks,
+                    style: StatTile.valueStyle(isDark),
+                  ),
                   icon: HugeIcons.strokeRoundedFolder01,
-                  iconColor: AppColors.statusBlue,
-                  bgColor: const Color(0xFFEFF6FF),
-                  darkBgColor: const Color(0xFF1A2535),
-                  darkIconColor: const Color(0xFF60A5FA),
+                  color: AppColors.statusBlue,
                   onTap: () => _navigateToTaskList(
                     context,
                     filters: {TaskFilterBy.myTasks, TaskFilterBy.openTasks},
                   ),
                 ),
-                _StatCard(
+                StatTile(
                   label: 'Assigned',
                   description: 'Total assigned to you',
-                  count: s.assignedTasks,
+                  value: AnimatedCount(
+                    value: s.assignedTasks,
+                    style: StatTile.valueStyle(isDark),
+                  ),
                   icon: HugeIcons.strokeRoundedClipboard,
-                  iconColor: AppColors.taskPlanned,
-                  bgColor: const Color(0xFFFFFBEB),
-                  darkBgColor: const Color(0xFF251E10),
-                  darkIconColor: const Color(0xFFFBBF24),
+                  color: AppColors.taskPlanned,
                   onTap: () => _navigateToTaskList(
                     context,
                     filters: {TaskFilterBy.myTasks},
                   ),
                 ),
-                _StatCard(
+                StatTile(
                   label: 'Completed',
                   description: 'Finished successfully',
-                  count: s.completedTasks,
+                  value: AnimatedCount(
+                    value: s.completedTasks,
+                    style: StatTile.valueStyle(isDark),
+                  ),
                   icon: HugeIcons.strokeRoundedTaskDone01,
-                  iconColor: AppColors.taskDone,
-                  bgColor: const Color(0xFFF0FDF4),
-                  darkBgColor: const Color(0xFF112318),
-                  darkIconColor: const Color(0xFF4ADE80),
+                  color: AppColors.taskDone,
                   onTap: () => _navigateToTaskList(
                     context,
                     filters: {TaskFilterBy.myTasks, TaskFilterBy.closedTasks},
                   ),
                 ),
-                _StatCard(
+                StatTile(
                   label: 'Total',
                   description: 'All company tasks',
-                  count: s.totalTasks,
+                  value: AnimatedCount(
+                    value: s.totalTasks,
+                    style: StatTile.valueStyle(isDark),
+                  ),
                   icon: HugeIcons.strokeRoundedTask01,
-                  iconColor: AppColors.primary,
-                  bgColor: AppColors.primaryTint,
-                  darkBgColor: const Color(0xFF25111A),
-                  darkIconColor: const Color(0xFFE05C7A),
+                  color: AppColors.primary,
                   onTap: () => _navigateToTaskList(context, filters: {}),
                 ),
               ],
@@ -113,15 +131,120 @@ class TaskStatsGrid extends StatelessWidget {
   }
 }
 
+/// The Task Overview when its counts couldn't be loaded.
+class _StatsError extends StatelessWidget {
+  /// Reason the counts could not be loaded.
+  final String message;
+  final bool isDark;
+  /// Called when the user taps Retry.
+  final VoidCallback onRetry;
+
+  const _StatsError({
+    required this.message,
+    required this.isDark,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey[850] : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isDark ? Colors.grey[850]! : Colors.grey[200]!,
+          width: 0.5,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D000000),
+            offset: Offset(0, 6),
+            blurRadius: 16,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Task Overview',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton(
+            onPressed: onRetry,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.primary, width: 1.5),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'Retry',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Switches to the task list tab with [filters] applied.
+///
+/// On Odoo 20 the shift list is filtered instead (completed, or not completed, for
+/// the user's own shifts). Also refreshes the counts so the tile and the list agree.
 void _navigateToTaskList(
   BuildContext context, {
   required Set<TaskFilterBy> filters,
 }) {
-  context.read<TaskProvider>().setFilters(filters);
+  if (FsmGateway.isPlanningCached) {
+    // Odoo 20: the Task tab lists shifts. Same meaning as the tile's count:
+    // Active = not completed, Completed = completed, both "My Shifts".
+    final shifts = context.read<ShiftListProvider>();
+    shifts.applyFilters(
+      mine: filters.contains(TaskFilterBy.myTasks),
+      states: filters.contains(TaskFilterBy.closedTasks)
+          ? {ShiftState.completed}
+          : filters.contains(TaskFilterBy.openTasks)
+          ? {ShiftState.draft, ShiftState.scheduled, ShiftState.inProgress}
+          : const {},
+      groupBy: ShiftGroupBy.none,
+    );
+  } else {
+    context.read<TaskProvider>().setFilters(filters);
+  }
+  // Re-read the counts with the list the tile opens, so both describe the
+  // same moment: back on the Dashboard the tile shows what the list showed.
+  context.read<TaskStatsProvider>().refreshIfStale(maxAge: Duration.zero);
   context.read<MapProvider>().setActiveHomeTab(1);
 }
 
+/// Card summarising the user's completion rate with a ring and bars for assigned, active and completed tasks.
 class _PerformanceCard extends StatelessWidget {
+  /// The task counts to summarise (a `TaskStats`).
   final dynamic stats;
   const _PerformanceCard({required this.stats});
 
@@ -234,7 +357,9 @@ class _PerformanceCard extends StatelessWidget {
   }
 }
 
+/// Circular gauge showing [rate] (0 to 1) as a percentage labelled "Done".
 class _CompletionRing extends StatelessWidget {
+  /// Completed fraction between 0 and 1.
   final double rate;
   final bool isDark;
   const _CompletionRing({required this.rate, required this.isDark});
@@ -275,11 +400,13 @@ class _CompletionRing extends StatelessWidget {
   }
 }
 
+/// Paints the completion ring: a grey track plus a green arc covering [rate] of the circle.
 class _RingPainter extends CustomPainter {
   final double rate;
   final bool isDark;
   const _RingPainter({required this.rate, required this.isDark});
 
+  /// Draws the full track circle and, when [rate] is positive, the progress arc starting at the top.
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
@@ -316,6 +443,7 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.rate != rate;
 }
 
+/// Labelled horizontal bar showing [value] as a fraction of [max], with an animated fill.
 class _BarRow extends StatelessWidget {
   final String label;
   final int value;
@@ -386,109 +514,6 @@ class _BarRow extends StatelessWidget {
           },
         ),
       ],
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final String label;
-  final String description;
-  final int count;
-  final List<List<dynamic>> icon;
-  final Color iconColor;
-  final Color bgColor;
-  final Color darkBgColor;
-  final Color darkIconColor;
-  final VoidCallback? onTap;
-
-  const _StatCard({
-    required this.label,
-    required this.description,
-    required this.count,
-    required this.icon,
-    required this.iconColor,
-    required this.bgColor,
-    required this.darkBgColor,
-    required this.darkIconColor,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.card(isDark),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Counts up to the figure (and between values on refresh).
-                  AnimatedCount(
-                    value: count,
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : AppColors.textPrimary,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? Colors.white : AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textHint,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark ? darkBgColor : bgColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: HugeIcon(
-                icon: icon,
-                size: 24,
-                color: isDark ? darkIconColor : iconColor,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

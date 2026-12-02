@@ -13,12 +13,19 @@ void main() {
   });
 
   test('several modules are listed and pluralised', () {
-    final m = RequiredModules.notInstalled(
-      RequiredModules.forTimesheets(true),
-    );
+    final m = RequiredModules.notInstalled(const [
+      RequiredModules.timesheets,
+      RequiredModules.fieldServiceTimesheet,
+    ]);
     expect(m, contains('hr_timesheet'));
     expect(m, contains('planning_field_service_sale_timesheet'));
     expect(m, contains('install them'));
+  });
+
+  test('Odoo 20 timesheets need Project Forecast - Field Service - Sale', () {
+    expect(RequiredModules.forTimesheets(true).map((e) => e.technical), [
+      'project_timesheet_forecast_field_service_sale',
+    ]);
   });
 
   test('Odoo 17-19 timesheets only need hr_timesheet', () {

@@ -1,4 +1,3 @@
-import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,17 +26,28 @@ import '../../../features/dashboard/provider/dashboard_task_provider.dart';
 import '../../../features/dashboard/provider/check_in_provider.dart';
 import '../../../features/dashboard/provider/task_stats_provider.dart';
 import '../../../features/tasks/provider/task_provider.dart';
+import '../../../features/shifts/provider/shift_list_provider.dart';
 import '../../../features/employee/provider/employee_provider.dart';
 import '../../../features/timesheet/provider/timesheet_list_provider.dart';
 import '../../../features/map/provider/map_provider.dart';
 import '../../profile/providers/profile_provider.dart';
 
+/// Outcome of [_CredentialsScreenState._addNewAccount], used to decide which feedback to show.
 enum _AddAccountResult { success, accessDenied, twoFactor, failed }
 
+/// Email / password sign-in screen shown after the server and database are chosen.
+///
+/// Used for the normal sign-in flow and, when [isAddingAccount] is true, for
+/// adding an additional account to the device. Handles two-factor redirection,
+/// access-denied dialogs and resetting feature providers after a successful login.
 class CredentialsScreen extends StatefulWidget {
+  /// Server URL chosen on the previous screen.
   final String url;
+  /// Database name chosen on the previous screen.
   final String database;
+  /// Whether the screen adds another account instead of performing the first sign-in.
   final bool isAddingAccount;
+  /// Optional username to prefill; when set, focus starts on the password field.
   final String? prefilledUsername;
 
   const CredentialsScreen({
@@ -52,7 +62,9 @@ class CredentialsScreen extends StatefulWidget {
   State<CredentialsScreen> createState() => _CredentialsScreenState();
 }
 
+/// State for [CredentialsScreen]; owns a [LoginProvider] and the form validation flags.
 class _CredentialsScreenState extends State<CredentialsScreen> {
+  /// Login view-model created for this screen and disposed with it.
   late LoginProvider _provider;
 
   /// Control when to show validation messages
@@ -74,18 +86,18 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
     super.initState();
     _provider = LoginProvider();
 
-    /// Set the URL and database from the previous screen
+    // Set the URL and database from the previous screen
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _provider.urlController.text = widget.url;
       _provider.setDatabase(widget.database);
 
-      /// Set prefilled username if provided
+      // Set prefilled username if provided
       if (widget.prefilledUsername != null &&
           widget.prefilledUsername!.isNotEmpty) {
         _provider.emailController.text = widget.prefilledUsername!;
       }
 
-      /// Smart autofocus: if email is empty, focus email; otherwise focus password
+      // Smart autofocus: if email is empty, focus email; otherwise focus password
       if (mounted) {
         if (_provider.emailController.text.isEmpty) {
           FocusScope.of(context).requestFocus(_emailFocus);
@@ -124,11 +136,11 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
           setState(() => inlineError = null);
           break;
         case _AddAccountResult.accessDenied:
-          /// Dialog already shown inside _addNewAccount — clear any inline error
+          // Dialog already shown inside _addNewAccount — clear any inline error
           setState(() => inlineError = null);
           break;
         case _AddAccountResult.twoFactor:
-          /// Navigation to TotpPage already handled inside _addNewAccount
+          // Navigation to TotpPage already handled inside _addNewAccount
           setState(() => inlineError = null);
           break;
         case _AddAccountResult.failed:
@@ -156,13 +168,14 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
           });
 
           await Future.delayed(const Duration(milliseconds: 100));
-          /// Save autofill data and finish autofill context
+          // Save autofill data and finish autofill context
           TextInput.finishAutofillContext(shouldSave: true);
 
           if (mounted) {
             context.read<TimesheetProvider>().reset();
             context.read<DashboardTaskProvider>().reset();
             context.read<TaskProvider>().reset();
+            context.read<ShiftListProvider>().reset();
             context.read<AssigneeProvider>().reset();
             context.read<TimesheetListProvider>().reset();
             context.read<TaskStatsProvider>().reset();
@@ -173,7 +186,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
 
           Navigator.of(context).pushAndRemoveUntil(
             dynamicRoute(context, const AppEntry()),
-            /// dynamicRoute(context, const OtpPage()),
+            // dynamicRoute(context, const OtpPage()),
                 (route) => false,
           );
           break;
@@ -228,14 +241,21 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
     super.dispose();
   }
 
+  /// Signs in as an additional user and makes it the active account.
+  ///
+  /// Checks portal / Field Service access first, authenticates, persists the account
+  /// in the stored-accounts list, remembers the server, resets all feature providers
+  /// and restarts the app entry flow. A two-factor challenge opens the TOTP page.
+  /// Returns an [_AddAccountResult]; failure messages are written to
+  /// [LoginProvider.errorMessage].
   Future<_AddAccountResult> _addNewAccount(LoginProvider provider) async {
     final biometricContext = BiometricContextService();
     biometricContext.startAccountOperation('add_account');
 
-    /// Unlike `provider.login()` (the normal sign-in path, which manages
-    /// `isLoading` internally), this "add account" path never touched it at
-    /// all — the `LoginButton`'s spinner never showed for the whole
-    /// duration of the request. Mirror the same start/finally reset here.
+    // Unlike `provider.login()` (the normal sign-in path, which manages
+    // `isLoading` internally), this "add account" path never touched it at
+    // all — the `LoginButton`'s spinner never showed for the whole
+    // duration of the request. Mirror the same start/finally reset here.
     setState(() => provider.isLoading = true);
 
     try {
@@ -257,8 +277,8 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         return _AddAccountResult.failed;
       }
 
-      /// Check portal user and Field Service access BEFORE authenticate()
-      /// Uses an isolated client — never touches _cachedSession or SharedPreferences.
+      // Check portal user and Field Service access BEFORE authenticate()
+      // Uses an isolated client — never touches _cachedSession or SharedPreferences.
       final accessError = await OdooSessionManager.checkUserAccess(
         serverUrl: serverUrl,
         database: database,
@@ -271,7 +291,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         return _AddAccountResult.accessDenied;
       }
 
-      /// Access confirmed — create the real session
+      // Access confirmed — create the real session
       final newSession = await OdooSessionManager.authenticate(
         serverUrl: serverUrl,
         database: database,
@@ -296,16 +316,16 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
       await OdooSessionManager.updateSession(fixedSession);
       sessionService.updateSession(fixedSession);
 
-      /// Persist this account as its own distinct entry in `storedAccounts`
-      /// right now, synchronously, while we know for certain we just
-      /// authenticated as THIS user -- don't rely on `AppEntry`'s later,
-      /// best-effort `storeAccount()` side effect (gated behind two more
-      /// RPCs, wrapped in a try/catch that silently no-ops on any
-      /// transient failure). Without this call, "Add Account" never wrote
-      /// a separate record at all: the Switch Accounts list kept showing
-      /// only the original account's own stored row, so "switching" to
-      /// what looked like the new account actually just re-authenticated
-      /// as the one that was already active.
+      // Persist this account as its own distinct entry in `storedAccounts`
+      // right now, synchronously, while we know for certain we just
+      // authenticated as THIS user -- don't rely on `AppEntry`'s later,
+      // best-effort `storeAccount()` side effect (gated behind two more
+      // RPCs, wrapped in a try/catch that silently no-ops on any
+      // transient failure). Without this call, "Add Account" never wrote
+      // a separate record at all: the Switch Accounts list kept showing
+      // only the original account's own stored row, so "switching" to
+      // what looked like the new account actually just re-authenticated
+      // as the one that was already active.
       await sessionService.storeAccount(
         fixedSession,
         provider.passwordController.text,
@@ -329,6 +349,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         context.read<TimesheetProvider>().reset();
         context.read<DashboardTaskProvider>().reset();
         context.read<TaskProvider>().reset();
+        context.read<ShiftListProvider>().reset();
         context.read<AssigneeProvider>().reset();
         context.read<TimesheetListProvider>().reset();
         context.read<TaskStatsProvider>().reset();
@@ -347,7 +368,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
     } catch (e) {
       biometricContext.endAccountOperation('add_account');
 
-      /// 2FA detected
+      // 2FA detected
       if (e is MfaRequiredException) {
         if (mounted) {
           Navigator.push(
@@ -368,7 +389,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
 
       final msg = e.toString().toLowerCase();
 
-      /// Wrong credentials
+      // Wrong credentials
       if (msg.contains('access denied') ||
           msg.contains('wrong login') ||
           msg.contains('invalid login')) {
@@ -376,7 +397,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         return _AddAccountResult.failed;
       }
 
-      /// Network / other errors
+      // Network / other errors
       if (msg.contains('network') ||
           msg.contains('socket') ||
           msg.contains('timeout') ||
@@ -395,19 +416,20 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
   /// Ensures the URL has a scheme (http/https). Defaults to https if missing.
   String _ensureScheme(String url) => normalizeServerUrl(url);
 
+  /// Builds the sign-in form with email, password, forgot-password link, inline error and submit button.
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: _provider,
       child: Consumer<LoginProvider>(
         builder: (context, provider, child) {
-          /// Sync inlineError with provider.errorMessage -- except for
-          /// module-missing/portal/access-denied conditions, which the
-          /// LoginResult.accessDenied case below already shows as a popup
-          /// via showAccessDeniedDialog. Mirroring those here too meant the
-          /// raw "Module Missing: ..." string also rendered as inline form
-          /// text underneath the password field at the same time the
-          /// dialog was shown.
+          // Sync inlineError with provider.errorMessage -- except for
+          // module-missing/portal/access-denied conditions, which the
+          // LoginResult.accessDenied case below already shows as a popup
+          // via showAccessDeniedDialog. Mirroring those here too meant the
+          // raw "Module Missing: ..." string also rendered as inline form
+          // text underneath the password field at the same time the
+          // dialog was shown.
           final providerError = provider.errorMessage;
           final suppressInline =
               providerError != null && isAccessDeniedMessage(providerError);
@@ -453,7 +475,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    /// Email Field
+                    // Email Field
                     LoginTextField(
                       autofillHints: const [
                         AutofillHints.username,
@@ -493,7 +515,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    /// Password Field
+                    // Password Field
                     LoginTextField(
                       autofillHints: const [AutofillHints.password],
                       controller: provider.passwordController,
@@ -546,7 +568,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                     ),
                     const SizedBox(height: 8),
 
-                    /// Forgot Password Button
+                    // Forgot Password Button
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -583,10 +605,10 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
                     ),
                     const SizedBox(height: 8),
 
-                    /// Error display
+                    // Error display
                     LoginErrorDisplay(error: inlineError),
 
-                    /// Sign In Button
+                    // Sign In Button
                     LoginButton(
                       text: widget.isAddingAccount ? 'Add Account' : 'Sign In',
                       isLoading: provider.isLoading,

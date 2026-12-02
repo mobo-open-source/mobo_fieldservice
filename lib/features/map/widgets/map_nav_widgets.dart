@@ -5,13 +5,22 @@ import '../../dashboard/model/dashboard_task_model.dart';
 import 'map_shared_widgets.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
-/// ── Navigation top banner ─────────────────────────────────────────────────────
+// ── Navigation top banner ─────────────────────────────────────────────────────
 
+/// Banner shown at the top of the map during navigation.
+///
+/// Displays the remaining time, distance and ETA, the destination (customer
+/// name, falling back to the address) and a button to stop navigating.
 class MapNavTopBanner extends StatelessWidget {
+  /// Task being navigated to, used for the destination label.
   final DashboardTask? task;
+  /// Remaining route distance in metres.
   final double distanceMeters;
+  /// Remaining route duration in seconds.
   final double durationSeconds;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when the stop button is tapped.
   final VoidCallback onClose;
 
   const MapNavTopBanner({
@@ -119,11 +128,15 @@ class MapNavTopBanner extends StatelessWidget {
   }
 }
 
-/// ── Navigation bottom bar ─────────────────────────────────────────────────────
+// ── Navigation bottom bar ─────────────────────────────────────────────────────
 
+/// Bottom action bar shown during navigation: stop navigating, or continue in Google Maps.
 class MapNavBottomBar extends StatelessWidget {
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when "Stop Navigation" is tapped.
   final VoidCallback onStop;
+  /// Called when "Open in Google Maps" is tapped.
   final VoidCallback onExternal;
 
   const MapNavBottomBar({

@@ -29,6 +29,9 @@ class MoboBoolField extends StatelessWidget {
     this.isRequired = false,
   });
 
+  /// Builds the tappable row with the label on the left and the checkbox on the
+  /// right; the whole row toggles [value] unless [onChanged] is null, in which
+  /// case the label is greyed out.
   @override
   Widget build(BuildContext context) {
     return InkWell(

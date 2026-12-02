@@ -19,10 +19,15 @@ import 'initials_avatar.dart';
 /// [onColoredSurface] switches the shimmer to translucent white for use on
 /// the brand-coloured greeting/header cards, where grey would look dirty.
 class ProfileAvatar extends StatelessWidget {
+  /// Decoded photo bytes, or null / empty when there is no photo.
   final Uint8List? bytes;
+  /// Name used for the initials fallback.
   final String? name;
+  /// Diameter of the circular avatar.
   final double diameter;
+  /// Whether the profile is still loading; shows only the shimmer.
   final bool isLoading;
+  /// Whether to use the translucent-white shimmer for brand-coloured surfaces.
   final bool onColoredSurface;
 
   const ProfileAvatar({
@@ -34,6 +39,8 @@ class ProfileAvatar extends StatelessWidget {
     this.onColoredSurface = false,
   });
 
+  /// Builds the circular shimmer placeholder in colours suited to the theme or
+  /// to a coloured surface.
   Widget _shimmer(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final base = onColoredSurface
@@ -58,6 +65,8 @@ class ProfileAvatar extends StatelessWidget {
     );
   }
 
+  /// Builds the shimmer while loading, the initials when there is no usable
+  /// photo, or the photo clipped to a circle that fades in once decoded.
   @override
   Widget build(BuildContext context) {
     if (isLoading) return _shimmer(context);

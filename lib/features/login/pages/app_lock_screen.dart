@@ -16,20 +16,28 @@ class AppLockScreen extends StatefulWidget {
   State<AppLockScreen> createState() => _AppLockScreenState();
 }
 
+/// State for [AppLockScreen]; tracks the biometric prompt progress and any failure message.
 class _AppLockScreenState extends State<AppLockScreen> {
+  /// Whether a biometric prompt is currently in progress.
   bool _isAuthenticating = false;
+  /// Whether the last attempt failed, which switches the UI to the retry view.
   bool _authenticationFailed = false;
+  /// Message explaining the last failure, shown above the retry button.
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    /// Authenticate immediately when screen loads
+    // Authenticate immediately when screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _performAuthentication();
     });
   }
 
+  /// Runs the biometric prompt and updates the UI with the outcome.
+  ///
+  /// Ignored while another attempt is running. Calls `onAuthenticationSuccess` on
+  /// success; otherwise stores an error message so the retry view is displayed.
   Future<void> _performAuthentication() async {
     if (_isAuthenticating) return;
 
@@ -39,7 +47,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     });
 
     try {
-      /// Check if biometric is available first
+      // Check if biometric is available first
       final isAvailable = await BiometricService.isBiometricAvailable();
       if (!isAvailable) {
         if (mounted) {
@@ -68,7 +76,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             _errorMessage = null;
           });
 
-          /// Call the callback to notify parent widget
+          // Call the callback to notify parent widget
           widget.onAuthenticationSuccess?.call();
         } else {
           setState(() {
@@ -89,6 +97,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     }
   }
 
+  /// Builds the lock screen: background, app header and the state-dependent authentication area.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -96,12 +105,12 @@ class _AppLockScreenState extends State<AppLockScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          /// Background
+          // Background
           Positioned.fill(
             child: Container(
               decoration: BoxDecoration(
                 image: DecorationImage(
-                  ///set your login image
+                  //set your login image
                   image: const AssetImage('assets/images/loginbg.png'),
                   fit: BoxFit.cover,
                 ),
@@ -114,7 +123,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             builder: (context, viewportConstraints) {
               return Column(
                 children: [
-                  /// App name and logo at the top
+                  // App name and logo at the top
                   SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 68),
@@ -122,7 +131,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                     ),
                   ),
 
-                  /// Scrollable content area for authentication
+                  // Scrollable content area for authentication
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -141,11 +150,11 @@ class _AppLockScreenState extends State<AppLockScreen> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  /// Authentication header
+                                  // Authentication header
                                   _buildAuthHeader(),
                                   const SizedBox(height: 24),
 
-                                  /// Authentication content
+                                  // Authentication content
                                   if (_isAuthenticating)
                                     _buildAuthenticatingDisplay()
                                   else if (_authenticationFailed)
@@ -176,13 +185,21 @@ class _AppLockScreenState extends State<AppLockScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Image.asset(
-            "assets/Icon.png",
-            width: 50,
-            height: 50,
-            fit: BoxFit.contain,
+          // The PNG carries ~16 percent transparent padding on every side;
+          // Align's width/heightFactor crops it off so the gap to the name is real.
+          ClipRect(
+            child: Align(
+              widthFactor: 0.69,
+              heightFactor: 0.69,
+              child: Image.asset(
+                "assets/logo_white_transparent.png",
+                width: 64,
+                height: 64,
+                fit: BoxFit.contain,
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -207,7 +224,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   Widget _buildAuthHeader() {
     return Column(
       children: [
-        /// "App Locked" text
+        // "App Locked" text
         Text(
           'App Locked',
           style: GoogleFonts.poppins(
@@ -219,7 +236,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         ),
         const SizedBox(height: 8),
 
-        /// Subtitle text
+        // Subtitle text
         Text(
           'Please authenticate to continue',
           style: GoogleFonts.poppins(
@@ -233,6 +250,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     );
   }
 
+  /// Builds the progress indicator shown while the biometric prompt is active.
   Widget _buildAuthenticatingDisplay() {
     return Column(
       children: [
@@ -257,6 +275,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     );
   }
 
+  /// Builds the failure view: the error message (if any) and a "Try Again" button that restarts authentication.
   Widget _buildRetryButton() {
     return Column(
       children: [
@@ -316,6 +335,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
     );
   }
 
+  /// Builds the idle hint with a fingerprint icon, shown before the first prompt result.
   Widget _buildInitialDisplay() {
     return Column(
       children: [

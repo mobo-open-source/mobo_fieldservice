@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import '../../../shared/widgets/loaders/shimmer_skeleton.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Skeleton placeholder for the dashboard check-in card.
+///
+/// Mirrors the layout of [CheckInWidget] (status icon, status text and action
+/// button) so the card does not jump when the real data arrives.
 class CheckInShimmer extends StatelessWidget {
   const CheckInShimmer({super.key});
 
@@ -29,7 +33,7 @@ class CheckInShimmer extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          /// Icon box with status dot — matches _StatusIcon
+          // Icon box with status dot — matches _StatusIcon
           Stack(
             clipBehavior: Clip.none,
             children: [
@@ -60,7 +64,7 @@ class CheckInShimmer extends StatelessWidget {
           ),
           const SizedBox(width: 14),
 
-          /// Status label + subtitle — matches _StatusInfo
+          // Status label + subtitle — matches _StatusInfo
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -72,7 +76,7 @@ class CheckInShimmer extends StatelessWidget {
             ),
           ),
 
-          /// Action button pill — matches _ActionButton
+          // Action button pill — matches _ActionButton
           SkeletonBox(
             height: 38,
             width: 112,

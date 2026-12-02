@@ -5,9 +5,12 @@ import '../model/timesheet_entry_model.dart';
 import '../provider/timesheet_list_provider.dart';
 import '../../../shared/widgets/sheets/filter_bottom_sheet.dart';
 
+/// Opens the timesheet filter / group-by bottom sheet and applies the result to
+/// [TimesheetListProvider].
 class TimesheetFilterSheet {
   TimesheetFilterSheet._();
 
+  /// Filter sections shown in the sheet: a single-choice Date section.
   static const _sections = <FilterSection<TimesheetDateFilter>>[
     FilterSection(title: 'Date', [
       (TimesheetDateFilter.all, 'All'),
@@ -18,6 +21,7 @@ class TimesheetFilterSheet {
     ]),
   ];
 
+  /// Group-by choices offered in the sheet.
   static const _groupByOptions = <GroupByOption<TimesheetGroupBy>>[
     GroupByOption(TimesheetGroupBy.none, 'None', 'Display as a simple list'),
     GroupByOption(TimesheetGroupBy.task, 'Task', 'Group entries by task'),
@@ -28,6 +32,8 @@ class TimesheetFilterSheet {
     GroupByOption(TimesheetGroupBy.year, 'Year', 'Group entries by year'),
   ];
 
+  /// Shows the sheet, pre-selecting the provider's current date filter and
+  /// grouping. Applying sets both on the provider; "Clear All" resets them.
   static Future<void> show(BuildContext context) {
     final p = context.read<TimesheetListProvider>();
     return FilterBottomSheet.show<TimesheetDateFilter, TimesheetGroupBy>(
@@ -38,7 +44,7 @@ class TimesheetFilterSheet {
       groupByOptions: _groupByOptions,
       initialGroupBy: p.groupBy,
       onApply: (selected, groupBy) async {
-        p.setGroupBy(groupBy);
+        await p.setGroupBy(groupBy);
         await p.setDateFilter(
           selected.isEmpty ? TimesheetDateFilter.all : selected.first,
         );

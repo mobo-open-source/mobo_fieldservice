@@ -4,6 +4,7 @@ import 'odoo_session_manager.dart';
 
 /// Lightweight metadata helper to probe Odoo capabilities and cache results.
 class OdooMetadataService {
+  /// Per-model cache of [hasModel] results.
   static final Map<String, bool> _modelCache = {};
 
   /// Returns true if the given model exists in the current DB and is accessible.
@@ -25,7 +26,7 @@ class OdooMetadataService {
       _modelCache[model] = ok;
       return ok;
     } catch (e) {
-      /// If access to ir.model is restricted (AccessError), attempt a direct probe on the target model
+      // If access to ir.model is restricted (AccessError), attempt a direct probe on the target model
       try {
         final res = await OdooSessionManager.callKwWithCompany({
           'model': model,
@@ -39,7 +40,7 @@ class OdooMetadataService {
         _modelCache[model] = ok;
         return ok;
       } catch (e2) {
-        /// If fields_get also fails (e.g., truly missing model), mark as false
+        // If fields_get also fails (e.g., truly missing model), mark as false
         _modelCache[model] = false;
         return false;
       }

@@ -13,14 +13,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// for the enrollment case (the setting truly is available, it's the
 /// device that has nothing enrolled yet).
 class BiometricAuthResult {
+  /// Whether the user was authenticated.
   final bool success;
+  /// User-readable reason for the failure, or null on success.
   final String? errorMessage;
 
+  /// Private constructor; use [BiometricAuthResult.success] or [BiometricAuthResult.failure].
   const BiometricAuthResult._({required this.success, this.errorMessage});
 
+  /// Creates a successful result.
   factory BiometricAuthResult.success() =>
       const BiometricAuthResult._(success: true);
 
+  /// Creates a failed result carrying [message].
   factory BiometricAuthResult.failure(String message) =>
       BiometricAuthResult._(success: false, errorMessage: message);
 }
@@ -28,9 +33,12 @@ class BiometricAuthResult {
 /// Service for handling biometric authentication
 /// Provides methods for checking availability, enabling/disabling, and authenticating
 class BiometricService {
+  /// Lazily created `local_auth` plugin instance.
   static LocalAuthentication? _localAuth;
+  /// Whether [_localAuth] has been created.
   static bool _isInitialized = false;
 
+  /// Creates [_localAuth] on first use.
   static Future<void> _ensureInitialized() async {
     if (!_isInitialized) {
       _localAuth = LocalAuthentication();
@@ -117,7 +125,7 @@ class BiometricService {
         options: const AuthenticationOptions(
           biometricOnly: false,
 
-          /// Allow PIN/Pattern as fallback
+          // Allow PIN/Pattern as fallback
           stickyAuth: true,
           useErrorDialogs: true,
         ),

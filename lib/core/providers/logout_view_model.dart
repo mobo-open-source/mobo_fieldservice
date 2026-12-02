@@ -11,6 +11,7 @@ import '../../features/dashboard/provider/check_in_provider.dart';
 import '../../features/dashboard/provider/task_stats_provider.dart';
 import '../../features/dashboard/provider/dashboard_task_provider.dart';
 import '../../features/tasks/provider/task_provider.dart';
+import '../../features/shifts/provider/shift_list_provider.dart';
 import '../../features/employee/provider/employee_provider.dart';
 import '../../features/map/provider/map_provider.dart';
 import '../../features/timesheet/provider/timesheet_list_provider.dart';
@@ -18,7 +19,9 @@ import '../../features/dashboard/provider/timesheet_provider.dart';
 import '../../features/profile/providers/profile_provider.dart';
 import '../../features/settings/providers/settings_provider.dart';
 
+/// Drives the logout flow: confirmation, progress dialog, state reset and return to the root screen.
 class LogoutViewModel extends ChangeNotifier {
+  /// Asks the user to confirm and, if they agree, logs them out.
   Future<void> confirmLogout(BuildContext context) async {
     final confirmed = await CommonDialog.confirm(
       context,
@@ -33,10 +36,12 @@ class LogoutViewModel extends ChangeNotifier {
     }
   }
 
+  /// Shows a progress dialog, ends the session, resets every feature provider, then replaces the
+  /// navigation stack with [AppEntry] so it can pick the next screen.
   Future<void> _performLogout(BuildContext context) async {
-    /// Matches mobo_barcode's logout dialog exactly (LogoutViewModel in that
-    /// app) — a bespoke dialog rather than the shared LoadingDialog, so its
-    /// look is intentionally independent of that widget's other callers.
+    // Matches mobo_barcode's logout dialog exactly (LogoutViewModel in that
+    // app) — a bespoke dialog rather than the shared LoadingDialog, so its
+    // look is intentionally independent of that widget's other callers.
     BuildContext? dialogContext;
 
     showDialog(
@@ -116,17 +121,18 @@ class LogoutViewModel extends ChangeNotifier {
       },
     );
 
-    /// Small delay to let the dialog render smoothly
+    // Small delay to let the dialog render smoothly
     await Future.delayed(const Duration(milliseconds: 900));
 
-    /// Perform logout using SessionService
+    // Perform logout using SessionService
     await context.read<SessionService>().logout();
 
-    /// Reset all feature providers and bottom nav tab
+    // Reset all feature providers and bottom nav tab
     if (context.mounted) {
       context.read<TimesheetProvider>().reset();
       context.read<DashboardTaskProvider>().reset();
       context.read<TaskProvider>().reset();
+      context.read<ShiftListProvider>().reset();
       context.read<AssigneeProvider>().reset();
       context.read<TimesheetListProvider>().reset();
       context.read<TaskStatsProvider>().reset();
@@ -135,12 +141,12 @@ class LogoutViewModel extends ChangeNotifier {
       context.read<ProfileProvider>().resetState();
     }
 
-    /// Close dialog
+    // Close dialog
     if (dialogContext != null && dialogContext!.mounted) {
       Navigator.of(dialogContext!).pop();
     }
 
-    /// Navigate to AppEntry (root decides next screen based on session state)
+    // Navigate to AppEntry (root decides next screen based on session state)
     if (context.mounted) {
       Navigator.pushAndRemoveUntil(
         context,

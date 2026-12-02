@@ -9,6 +9,7 @@ import 'edit_task_screen.dart';
 import 'package:provider/provider.dart';
 import '../provider/task_provider.dart';
 import '../../dashboard/provider/task_stats_provider.dart';
+import '../../dashboard/provider/dashboard_task_provider.dart';
 import '../services/task_service.dart';
 import '../widgets/detail/task_detail_shimmer.dart';
 import '../widgets/detail/task_hours_bottom_sheet.dart';
@@ -30,8 +31,15 @@ import '../services/task_product_service.dart';
 import '../../../shared/widgets/signature/signature_capture_sheet.dart';
 import 'package:mobo_feild_service/shared/widgets/loaders/loading_widget.dart';
 import 'package:mobo_feild_service/shared/widgets/dialogs/common_dialog.dart';
+import '../../../core/services/odoo_session_manager.dart';
+import '../../shifts/pages/shift_detail_screen.dart';
 
-class TaskDetailScreen extends StatefulWidget {
+/// Entry point for showing a task (or Odoo 20 visit) in detail.
+///
+/// It only chooses the page: [ShiftDetailScreen] when the server uses Odoo 20
+/// Planning, otherwise the task detail page of this file.
+class TaskDetailScreen extends StatelessWidget {
+  /// The task to show.
   final TaskModel task;
 
   /// Opened from the running-timer notification: 'stop' or 'finish' starts
@@ -39,23 +47,57 @@ class TaskDetailScreen extends StatefulWidget {
   final String? autoTimerAction;
   const TaskDetailScreen({super.key, required this.task, this.autoTimerAction});
 
+  /// Every caller (lists, dashboard, map, the timer notification) opens this
+  /// screen; on Odoo 20 a visit is a shift, so it shows the shift page.
+  /// Odoo 17-19 get the task page below, unchanged.
   @override
-  State<TaskDetailScreen> createState() => _TaskDetailScreenState();
+  Widget build(BuildContext context) => FsmGateway.isPlanningCached
+      ? ShiftDetailScreen(
+          shiftId: task.id,
+          initialTask: task,
+          autoTimerAction: autoTimerAction,
+        )
+      : _TaskDetailView(task: task, autoTimerAction: autoTimerAction);
 }
 
-class _TaskDetailScreenState extends State<TaskDetailScreen> {
+/// Task detail page for Odoo 17-19: info card, pill tabs (description,
+/// timesheet, subtasks, products, other info), hours footer and an action menu.
+/// Pops with the updated [TaskModel] when something changed, or null.
+class _TaskDetailView extends StatefulWidget {
+  /// The task to show; the state keeps its own, refreshed copy.
+  final TaskModel task;
+  /// Timer action requested by the notification (`stop` / `finish`), if any.
+  final String? autoTimerAction;
+  const _TaskDetailView({required this.task, this.autoTimerAction});
+
+  @override
+  State<_TaskDetailView> createState() => _TaskDetailScreenState();
+}
+
+/// State for [_TaskDetailView]: holds the current task and reloads it after
+/// timers, timesheet edits, completion and edits.
+class _TaskDetailScreenState extends State<_TaskDetailView> {
+  /// Service used for the task Odoo calls.
   final _service = TaskService();
+  /// The task being shown; replaced by fresh copies after each reload.
   late TaskModel _task;
+  /// Whether a full reload is running (the body shows a shimmer).
   bool _isLoading = false;
+  /// Timer action from the notification, kept until the info card has handled it.
   String? _pendingTimerAction;
 
   /// How many sale orders are linked to this task / visit (0 hides the
   /// "Sale Order" menu entry).
   int _saleOrderCount = 0;
+  /// Index of the selected tab.
   int _tabIndex = 0;
+  /// Controls the swipeable tab content.
   late final PageController _pageController;
+  /// Bumped on every reload so the tab contents are rebuilt with fresh data.
   int _refreshKey = 0;
+  /// Whether the task changed, so leaving returns it to the caller.
   bool _isUpdated = false;
+  /// Message of the full-screen loading overlay; null hides the overlay.
   String? _overlayLoadingMessage;
 
   /// FSM feature flags — false until confirmed by settings fetch
@@ -72,6 +114,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     _loadSaleOrderCount();
   }
 
+  /// Loads how many sale orders are linked to the task and rebuilds when it
+  /// changed.
   Future<void> _loadSaleOrderCount() async {
     final count = await SaleOrderService().countLinkedOrders(_task.id);
     if (mounted && count != _saleOrderCount) {
@@ -79,6 +123,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Opens the list of sale orders linked to the task.
   void _handleSaleOrders() {
     Navigator.push(
       context,
@@ -137,7 +182,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         ),
       ),
 
-      /// Odoo 20 visits have no sub-tasks.
+      // Odoo 20 visits have no sub-tasks.
       if (!FsmGateway.isPlanningCached)
         _TaskTab(
           'Subtasks',
@@ -169,6 +214,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     ];
   }
 
+  /// Loads the Field Service settings that decide whether the warranty and
+  /// worksheet sections are shown.
   Future<void> _fetchFsmSettings() async {
     final settings = await _service.fetchFsmSettings();
     if (mounted) {
@@ -179,6 +226,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Reloads the task behind a full-screen shimmer, rebuilds the tabs and
+  /// restores the selected tab. Used after the timer, completion, signing and
+  /// pull-to-refresh.
   Future<void> _refresh() async {
     setState(() => _isLoading = true);
     final fresh = await _service.fetchTaskById(
@@ -236,6 +286,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     _loadSaleOrderCount();
   }
 
+  /// Colour for the stage / status label [stage].
   Color _stageColor(String stage) => TaskStatusColors.forStage(stage);
 
   /// On Odoo 20, completing a visit also makes Odoo add a timesheet for the
@@ -255,6 +306,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return base;
   }
 
+  /// Asks for confirmation, marks the task as done and refreshes the page, the
+  /// task list and the dashboard. Shows the server's message if it fails and, when
+  /// the server added a travel fee line, an info note about it.
   Future<void> _handleMarkAsDone() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -278,13 +332,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       setState(() => _isUpdated = true);
       context.read<TaskProvider>().fetchTasks();
 
-      /// Dashboard's Active/Completed/Total tiles are their own provider
-      /// (TaskStatsProvider), fetched once and otherwise only updated by
-      /// its own pull-to-refresh -- nothing here previously told it a task
-      /// had just moved from active to done, so "Completed" kept showing
-      /// its pre-completion count until the user happened to refresh the
-      /// dashboard themselves.
+      // The Dashboard's Active/Completed tiles and its task cards (under
+      // New / In Progress / Done) are their own providers, kept alive in
+      // the IndexedStack: tell both the task just moved from active to
+      // done, or they keep their pre-completion numbers and badge.
       context.read<TaskStatsProvider>().refresh();
+      context.read<DashboardTaskProvider>().refresh();
       await _refresh();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, 'Task marked as done');
@@ -300,17 +353,25 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Pull-to-refresh: ask the server what it has again first (a module may
+  /// have been installed meanwhile -- see OdooSessionManager.recheckServer).
+  Future<void> _pullToRefresh() {
+    OdooSessionManager.recheckServer();
+    return _refresh();
+  }
+
+  /// Closes the page and asks the Map tab to jump to this task.
   void _handleLocation() {
     final mapProvider = Provider.of<MapProvider>(context, listen: false);
     mapProvider.setActiveHomeTab(3);
 
-    /// Switch to Map tab
+    // Switch to Map tab
     mapProvider.setPendingJumpTaskId(_task.id);
 
-    /// Queue the task ID to jump to
+    // Queue the task ID to jump to
     Navigator.pop(context);
 
-    /// Close the detail screen
+    // Close the detail screen
   }
 
   /// Odoo 20 Planning: the signature lives directly on the visit
@@ -343,6 +404,9 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Starts the report signing flow: native signature capture on Odoo 20,
+  /// otherwise the customer signature page in a web view. Reloads the task
+  /// afterwards because signing can change its report flags.
   Future<void> _handleSignReport() async {
     if (FsmGateway.isPlanningCached) return _handleSignReportPlanning();
     setState(() => _overlayLoadingMessage = 'Loading worksheet...');
@@ -419,6 +483,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return msg.isEmpty ? 'An unexpected error occurred.' : msg;
   }
 
+  /// Asks for confirmation, archives the task, updates the list and dashboard
+  /// and closes the page.
   Future<void> _handleArchive() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -444,10 +510,13 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     if (error == null) {
       context.read<TaskProvider>().removeTaskFromMemory(_task.id);
 
-      /// Archiving drops this task out of every dashboard tile's domain
-      /// (they all implicitly filter active=true) -- same staleness gap
-      /// as marking a task done, so it needs the same refresh.
+      // Archiving drops this task out of every dashboard tile's domain
+      // (they all implicitly filter active=true) -- same staleness gap
+      // as marking a task done, so it needs the same refresh.
+      // The Dashboard's counts and its task cards (both kept alive in the
+      // IndexedStack) follow the change.
       context.read<TaskStatsProvider>().refresh();
+      context.read<DashboardTaskProvider>().refresh();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, 'Task archived successfully');
       Navigator.pop(context, null);
@@ -456,6 +525,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Unarchives the task, refreshes the list and dashboard and closes the page
+  /// returning the updated task.
   Future<void> _handleUnarchive() async {
     setState(() => _overlayLoadingMessage = 'Unarchiving task...');
     final error = await _service.unarchiveTask(_task.id);
@@ -472,7 +543,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
       // task should now disappear (viewing the Archived filter) or
       // reappear (viewing the default active list).
       context.read<TaskProvider>().fetchTasks();
+      // The Dashboard's counts and its task cards (both kept alive in the
+      // IndexedStack) follow the change.
       context.read<TaskStatsProvider>().refresh();
+      context.read<DashboardTaskProvider>().refresh();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, 'Task unarchived successfully');
       Navigator.pop(context, _task);
@@ -481,6 +555,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Asks for confirmation, permanently deletes the task, updates the list and
+  /// dashboard and closes the page.
   Future<void> _handleDelete() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -506,7 +582,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     if (error == null) {
       context.read<TaskProvider>().removeTaskFromMemory(_task.id);
+      // The Dashboard's counts and its task cards (both kept alive in the
+      // IndexedStack) follow the change.
       context.read<TaskStatsProvider>().refresh();
+      context.read<DashboardTaskProvider>().refresh();
       if (!mounted) return;
       CustomSnackbar.showSuccess(context, 'Task deleted successfully');
       Navigator.pop(context, null);
@@ -540,10 +619,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  /// Builds the app bar (worksheet, edit and overflow actions), the fixed hours
+  /// footer in portrait, and the portrait or landscape body, with a loading
+  /// overlay on top while an action runs.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final stageColor = _stageColor(_task.stageName);
+    // Done / Cancelled by the task's state, as Odoo's form badge shows it.
+    final stageColor = _stageColor(_task.statusLabel);
     final cardBg = isDark ? AppColors.cardDark : Colors.white;
     final shadow = BoxShadow(
       color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.07),
@@ -654,19 +737,19 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                 : SystemUiOverlayStyle.dark,
           ),
 
-          /// Allocated/Effective/Total/Remaining Hours band — a fixed footer via
-          /// `bottomNavigationBar`, NOT `Scaffold.bottomSheet` (a floating
-          /// overlay that can end up overlapping/hiding body content) and NOT
-          /// a scrollable `body` child (which would scroll away with the tab
-          /// content instead of staying put). `bottomNavigationBar` is a real
-          /// Scaffold layout slot — it automatically reserves exactly its own
-          /// height from `body`, so it always stays fixed at the bottom with
-          /// no overlap and no manual height estimation.
-          ///
-          /// Landscape instead embeds it as a card in the left pane (see
-          /// `_buildLandscapeBody`) — the same move the main bottom nav bar
-          /// already makes off the screen edge into a left-side rail, so a
-          /// full-width footer here doesn't cut across the two-pane layout.
+          // Allocated/Effective/Total/Remaining Hours band — a fixed footer via
+          // `bottomNavigationBar`, NOT `Scaffold.bottomSheet` (a floating
+          // overlay that can end up overlapping/hiding body content) and NOT
+          // a scrollable `body` child (which would scroll away with the tab
+          // content instead of staying put). `bottomNavigationBar` is a real
+          // Scaffold layout slot — it automatically reserves exactly its own
+          // height from `body`, so it always stays fixed at the bottom with
+          // no overlap and no manual height estimation.
+          //
+          // Landscape instead embeds it as a card in the left pane (see
+          // `_buildLandscapeBody`) — the same move the main bottom nav bar
+          // already makes off the screen edge into a left-side rail, so a
+          // full-width footer here doesn't cut across the two-pane layout.
           bottomNavigationBar:
               MediaQuery.of(context).orientation == Orientation.landscape
               ? null
@@ -708,7 +791,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     List<_TaskTab> tabs,
   ) {
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: _pullToRefresh,
       color: primaryColor,
       // The whole page (info card, pill tabs, and the tab card below) is
       // ONE scrollable — previously the tab card used `Expanded` to fill
@@ -779,7 +862,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         : AppColors.inputFillLight;
 
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: _pullToRefresh,
       color: primaryColor,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -884,11 +967,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
 /// One swipeable tab: its pill label paired with its page content.
 class _TaskTab {
+  /// Text of the pill tab.
   final String label;
+  /// Page shown when the tab is selected.
   final Widget content;
   const _TaskTab(this.label, this.content);
 }
 
+/// Actions available in the overflow menu of the task detail page.
 enum _TaskAction {
   signReport,
   viewReport,
@@ -900,17 +986,31 @@ enum _TaskAction {
   delete,
 }
 
+/// Overflow menu of the task detail page. Entries are shown or hidden based on
+/// the task's flags (report signing / viewing, "Mark as Done", archive state)
+/// and the number of linked sale orders.
 class _TaskActionMenu extends StatelessWidget {
+  /// The task the menu acts on.
   final TaskModel task;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called for "Mark as Done".
   final VoidCallback onMarkAsDone;
+  /// Called for "Sign Report".
   final VoidCallback onSignReport;
+  /// Called for "View Report".
   final VoidCallback onViewReport;
+  /// Called for the sale orders entry.
   final VoidCallback onSaleOrders;
+  /// Number of linked sale orders; the entry is hidden when 0.
   final int saleOrderCount;
+  /// Called for "Location".
   final VoidCallback onLocation;
+  /// Called for "Archive".
   final VoidCallback onArchive;
+  /// Called for "Unarchive".
   final VoidCallback onUnarchive;
+  /// Called for "Delete".
   final VoidCallback onDelete;
 
   const _TaskActionMenu({
@@ -927,6 +1027,9 @@ class _TaskActionMenu extends StatelessWidget {
     required this.onDelete,
   });
 
+  /// Builds the popup menu button with the entries that apply to [task]. A
+  /// signed report shows a disabled "Signed by" line instead of "Sign Report",
+  /// and the archive entry is omitted on Odoo 20.
   @override
   Widget build(BuildContext context) {
     final showSignReport =
@@ -938,10 +1041,10 @@ class _TaskActionMenu extends StatelessWidget {
         !task.hasTemplateAncestor &&
         !task.hasProjectTemplate;
 
-    /// Odoo has two independently-computed "Mark as Done" flags
-    /// (`_primary`/`_secondary` -- see TaskModel.showMarkAsDone for which
-    /// one is active in which timesheet state); this app has one action
-    /// item, so it shows whenever either of Odoo's would.
+    // Odoo has two independently-computed "Mark as Done" flags
+    // (`_primary`/`_secondary` -- see TaskModel.showMarkAsDone for which
+    // one is active in which timesheet state); this app has one action
+    // item, so it shows whenever either of Odoo's would.
     final showMarkAsDone = task.showMarkAsDone;
 
     return PopupMenuButton<_TaskAction>(
@@ -1146,11 +1249,11 @@ class _TaskActionMenu extends StatelessWidget {
             children: [
               HugeIcon(
                 icon: HugeIcons.strokeRoundedDelete02,
-                color: primaryColor,
+                color: AppColors.statusRed,
                 size: 18,
               ),
               const SizedBox(width: 10),
-              Text('Delete', style: TextStyle(color: primaryColor)),
+              Text('Delete', style: TextStyle(color: AppColors.statusRed)),
             ],
           ),
         ),

@@ -1,6 +1,6 @@
 {
-    "name": "mobo_feild_service",
-    "short_name": "mobo_feild_service",
+    "name": "Mobo Field Service",
+    "short_name": "Mobo Field Service",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

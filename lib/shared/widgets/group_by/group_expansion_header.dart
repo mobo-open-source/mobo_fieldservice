@@ -20,6 +20,11 @@ class GroupExpansionHeader extends StatelessWidget {
     required this.onCollapseAll,
   });
 
+  /// Builds the row with the group count and the "Expand All" / "Collapse All"
+  /// buttons.
+  ///
+  /// "Expand All" is hidden when everything is already expanded (or there are
+  /// no groups); "Collapse All" only appears when at least one group is open.
   @override
   Widget build(BuildContext context) {
     final textColor = isDark ? Colors.grey[400] : Colors.grey[600];

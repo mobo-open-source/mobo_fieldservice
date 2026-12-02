@@ -2,7 +2,19 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 
+/// Triggers the Odoo "Reset Password" email for a login without an authenticated session.
+///
+/// Odoo exposes no JSON-RPC method for this, so the service drives the public web
+/// reset form (cookies, CSRF token, form post) and interprets the HTML response.
+/// Results are returned as maps rather than thrown, so the UI can show them directly.
 class ResetPasswordService {
+  /// Requests a password-reset email for [login] on the Odoo server at [serverUrl] (database [database]).
+  ///
+  /// First tries the web login/reset form flow, then probes common reset endpoints,
+  /// and finally a JSON signup call. The returned map always has `success` and
+  /// `message`; when the server needs a captcha or the flow cannot be automated it
+  /// also has `requiresWebView: true` and a `webViewUrl` to finish the reset in a
+  /// browser.
   static Future<Map<String, dynamic>> sendResetPasswordEmail({
     required String serverUrl,
     required String database,
@@ -310,6 +322,7 @@ class ResetPasswordService {
     }
   }
 
+  /// Exposes [_alertFrom] to unit tests.
   @visibleForTesting
   static ({bool success, String text})? alertForTest(String html) =>
       _alertFrom(html);
@@ -330,6 +343,7 @@ class ResetPasswordService {
     return (success: match.group(1) == 'success', text: text);
   }
 
+  /// Whether the page text suggests the reset email was sent.
   static bool _containsSuccessIndicators(String responseBody) {
     return responseBody.contains('password reset') ||
         responseBody.contains('email sent') ||
@@ -339,6 +353,7 @@ class ResetPasswordService {
         responseBody.contains('email has been sent');
   }
 
+  /// Whether the page text suggests the reset failed (unknown user or an error message).
   static bool _containsErrorIndicators(String responseBody) {
     return responseBody.contains('user not found') ||
         responseBody.contains('invalid email') ||
@@ -347,12 +362,14 @@ class ResetPasswordService {
         responseBody.contains('invalid user');
   }
 
+  /// Returns whether [email] looks like a syntactically valid email address.
   static bool isValidEmail(String email) {
     return RegExp(
       r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
     ).hasMatch(email);
   }
 
+  /// Returns whether [url] is a plausible http(s) server address; a missing scheme is treated as https.
   static bool isValidUrl(String url) {
     if (url.trim().isEmpty) return false;
     try {
@@ -386,6 +403,10 @@ class ResetPasswordService {
     }
   }
 
+  /// Builds the form fields to post to the reset page.
+  ///
+  /// Always includes `login`, `db` (when set) and `redirect`, plus any hidden
+  /// token/CSRF inputs found in [html] and a CSRF token from a meta tag or inline script.
   static Map<String, String> _extractAllFormData(
     String html,
     String login,
@@ -457,6 +478,7 @@ class ResetPasswordService {
     return formData;
   }
 
+  /// Finds the CSRF token in the reset page [html] (hidden input, meta tag or inline script), or null when absent.
   static String? _extractCsrfToken(String html) {
     final patterns = [
       RegExp(
@@ -487,6 +509,7 @@ class ResetPasswordService {
     return null;
   }
 
+  /// Finds a `token` value in [html] (hidden input or inline script), or null when none is present.
   static String? _extractTokenValue(String html) {
     final patterns = [
       RegExp(
@@ -539,6 +562,7 @@ class ResetPasswordService {
     return null;
   }
 
+  /// Whether [responseBody] contains a reCAPTCHA widget, which cannot be completed without a browser.
   static bool _detectRecaptcha(String responseBody) {
     final body = responseBody.toLowerCase();
 
@@ -560,6 +584,9 @@ class ResetPasswordService {
     return false;
   }
 
+  /// Fallback that posts a reset request as a JSON signup call to `/auth_signup/signup`.
+  ///
+  /// Falls back to [_tryWebInterfaceReset] when the call is rejected or fails.
   static Future<Map<String, dynamic>> _tryDirectApiReset(
     String cleanUrl,
     String database,
@@ -613,6 +640,10 @@ class ResetPasswordService {
     }
   }
 
+  /// Runs the reset through the real web pages: loads the login page to obtain a session cookie, loads the reset form, then posts it.
+  ///
+  /// Returns a map with `success` and `message`, plus `requiresWebView` and
+  /// `webViewUrl` when the form cannot be submitted automatically.
   static Future<Map<String, dynamic>> _tryWebInterfaceReset(
     String cleanUrl,
     String database,
@@ -759,11 +790,11 @@ class ResetPasswordService {
       }
 
       if (postResponse.statusCode == 200) {
-        /// Odoo renders its verdict in an `alert-success` / `alert-danger`
-        /// box ("Password reset instructions sent to your email address." /
-        /// "No account found for this login" / "Could not reset your
-        /// password"). Trust that — it is exact — and only fall back to
-        /// guessing from keywords in the whole page when it isn't there.
+        // Odoo renders its verdict in an `alert-success` / `alert-danger`
+        // box ("Password reset instructions sent to your email address." /
+        // "No account found for this login" / "Could not reset your
+        // password"). Trust that — it is exact — and only fall back to
+        // guessing from keywords in the whole page when it isn't there.
         final alert = _alertFrom(postResponse.body);
         if (alert != null) {
           if (alert.success) {
@@ -816,6 +847,7 @@ class ResetPasswordService {
     }
   }
 
+  /// Parses a `Set-Cookie` header value into a name-to-value map, ignoring cookie attributes.
   static Map<String, String> _parseCookies(String cookieHeader) {
     final cookies = <String, String>{};
     final cookiePattern = RegExp(

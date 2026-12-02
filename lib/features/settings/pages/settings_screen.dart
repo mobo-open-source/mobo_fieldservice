@@ -12,12 +12,18 @@ import '../widgets/switch_tile.dart';
 import '../widgets/odoo_dropdown_tile.dart';
 import '../../../shared/widgets/action_tile.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../../../core/models/appsession.dart';
+import 'in_app_web_page.dart';
+import 'odoo_web_screen.dart';
 import '../../../core/services/biometric_context_service.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../shared/widgets/dialogs/common_dialog.dart';
 import '../../../shared/widgets/loaders/loading_widget.dart';
 
+/// Settings page with appearance (dark mode), security (biometric app lock),
+/// language and region (read-only values managed in Odoo), account links,
+/// help and support links, an About section and cache handling.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -25,15 +31,21 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// State for [SettingsScreen]; owns biometric status and the cache/logout flows.
 class _SettingsScreenState extends State<SettingsScreen> {
+  /// True while a cache clear is running.
   bool _isLoading = false;
+  /// Counter bumped after the cache is cleared so dependent UI can refresh.
   int _cacheUpdateKey = 0;
 
   /// Biometric authentication state
   bool _isBiometricEnabled = false;
+  /// Whether the device supports and has enrolled biometric authentication.
   bool _isBiometricAvailable = false;
+  /// Human-readable biometric status shown as the App Lock subtitle.
   String _authStatusDescription = 'Checking authentication status...';
 
+  /// Starts loading the settings provider data and the biometric status.
   @override
   void initState() {
     super.initState();
@@ -41,11 +53,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadBiometricSettings();
   }
 
+  /// Initializes [SettingsProvider], loading stored settings and refreshing the
+  /// language, currency and timezone lists.
   Future<void> _initializeSettings() async {
     final settingsProvider = context.read<SettingsProvider>();
     await settingsProvider.initialize();
   }
 
+  /// Reads whether biometrics are enabled and available, and updates the App Lock
+  /// state and its description. Errors are ignored.
   Future<void> _loadBiometricSettings() async {
     try {
       final isEnabled = await BiometricService.isBiometricEnabled();
@@ -67,20 +83,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Enables or disables biometric app lock.
+  ///
+  /// Enabling first requires a successful biometric prompt so the user cannot lock
+  /// themselves out; on failure the specific reason is shown and nothing is
+  /// saved. The result is persisted through `BiometricService`, the status is
+  /// reloaded and a snackbar reports the outcome.
   Future<void> _toggleBiometric(bool enabled) async {
     try {
       if (enabled) {
-        /// Test authentication before enabling
+        // Test authentication before enabling
         final result = await BiometricService.authenticateWithBiometrics(
           reason: 'Authenticate to enable biometric login',
         );
         if (!result.success) {
           if (mounted) {
-            /// Shows the specific reason (e.g. "No biometric credentials
-            /// enrolled. Please set up biometric authentication in your
-            /// device settings") instead of the old generic "not enabled"
-            /// message, which was actively misleading on a device that
-            /// supports biometrics but simply has nothing enrolled yet.
+            // Shows the specific reason (e.g. "No biometric credentials
+            // enrolled. Please set up biometric authentication in your
+            // device settings") instead of the old generic "not enabled"
+            // message, which was actively misleading on a device that
+            // supports biometrics but simply has nothing enrolled yet.
             CustomSnackbar.showError(
               context,
               result.errorMessage ??
@@ -92,7 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       await BiometricService.setBiometricEnabled(enabled);
-      await _loadBiometricSettings(); /// Refresh status
+      await _loadBiometricSettings(); // Refresh status
 
       if (mounted) {
         if (enabled) {
@@ -114,6 +136,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Asks the user to confirm clearing cached data, or tells them there is nothing
+  /// to clear when the reported cache size is zero.
+  ///
+  /// After confirmation it shows a short busy state and a success message; the
+  /// placeholder for clearing provider caches is currently empty.
   Future<void> _clearCache() async {
     final settingsProvider = context.read<SettingsProvider>();
     final bool hasDataToClear = (settingsProvider.cacheSize > 0);
@@ -145,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _isLoading = true);
 
     try {
-      /// Clear all provider caches
+      // Clear all provider caches
 
 
       await Future.delayed(const Duration(milliseconds: 100));
@@ -165,9 +192,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Logs the user out while showing a non-dismissible "Logging out..." dialog.
+  ///
+  /// Marks the operation as an account operation so no biometric prompt appears,
+  /// ends the Odoo session, wipes all `SharedPreferences`, closes the dialog and
+  /// replaces the navigation stack with the server setup screen, followed by a
+  /// success snackbar. Failures close the dialog and show an error.
   Future<void> _performLogout(BuildContext context) async {
-    /// Matches mobo_barcode's logout dialog exactly (LogoutViewModel in that
-    /// app) — a bespoke dialog rather than the shared LoadingDialog.
+    // Matches mobo_barcode's logout dialog exactly (LogoutViewModel in that
+    // app) — a bespoke dialog rather than the shared LoadingDialog.
     BuildContext? dialogContext;
 
     showDialog(
@@ -250,32 +283,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await Future.delayed(const Duration(milliseconds: 500));
 
     try {
-      /// Mark as account operation to prevent biometric prompt
+      // Mark as account operation to prevent biometric prompt
       final biometricContext = BiometricContextService();
       biometricContext.startAccountOperation('logout');
 
-      /// Clear Odoo session
+      // Clear Odoo session
       await OdooSessionManager.logout();
 
-      /// Clear all preferences
+      // Clear all preferences
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
 
 
 
 
-      /// Finish autofill context
+      // Finish autofill context
       await Future.delayed(const Duration(milliseconds: 100));
 
       if (dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop(); /// Close loading dialog
+        Navigator.of(dialogContext!).pop(); // Close loading dialog
       }
 
       if (context.mounted) {
         Navigator.of(
           context,
         ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
-        /// Align with sales_app1 feedback timing
+        // Align with sales_app1 feedback timing
         Future.delayed(const Duration(milliseconds: 150), () {
           if (context.mounted) {
             CustomSnackbar.showSuccess(context, 'Logged out successfully');
@@ -284,7 +317,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } catch (e) {
       if (dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop(); /// Close loading dialog
+        Navigator.of(dialogContext!).pop(); // Close loading dialog
       }
       if (context.mounted) {
         CustomSnackbar.showError(context, 'Logout failed: $e');
@@ -292,6 +325,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Shows a destructive confirmation dialog and performs the logout if accepted.
   Future<void> _showLogoutDialog(BuildContext context) async {
     final confirmed = await CommonDialog.confirm(
       context,
@@ -308,6 +342,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Builds the About section: website, contact e-mail, a store link for the
+  /// current platform and social media buttons.
   Widget _buildAboutContent(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? Colors.white : Colors.black87;
@@ -420,30 +456,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _launchUrlSmart(String url, {String? title}) async {
-    final uri = Uri.parse(url);
-    try {
-      /// On emulators there may be no external browser/email apps.
-      /// Use in-app browser for http/https; external for others (mailto:, tel:, etc.).
-      final isWeb = uri.scheme == 'http' || uri.scheme == 'https';
-      final mode = isWeb
-          ? LaunchMode.inAppBrowserView
-          : LaunchMode.externalApplication;
-
-      final ok = await launchUrl(uri, mode: mode);
-      if (!ok) {
-        if (!mounted) return;
-        CustomSnackbar.showError(
-          context,
-          'No app available to open this link.',
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      CustomSnackbar.showError(context, 'Could not open link. ${e.toString()}');
+  /// Opens a page of the signed-in user's own Odoo inside the app, already
+  /// logged in and in the company that is active here.
+  Future<void> _openOdooPage({
+    required String title,
+    required String Function(AppSessionData session) link,
+  }) async {
+    final session = await OdooSessionManager.getCurrentSession();
+    if (!mounted) return;
+    if (session == null || session.serverUrl.isEmpty) {
+      CustomSnackbar.showError(context, 'No server URL configured');
+      return;
     }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OdooWebScreen(
+          url: link(session),
+          title: title,
+          sessionId: session.odooSession.id,
+          companyId: session.companyId,
+        ),
+      ),
+    );
   }
 
+  /// Opens a web page inside the app (Documentation, Support, Help Center):
+  /// it works on every device, with or without a browser.
+  Future<void> _openInApp(String url, {String? title}) async {
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InAppWebPage(url: url, title: title ?? 'Web Page'),
+      ),
+    );
+  }
+
+  /// Opens a link: a web address in the device's browser or the app it
+  /// belongs to (Play Store, Instagram...) when there is one, and in the
+  /// app's own web page when there isn't -- an emulator, or a device with no
+  /// browser, used to answer "No app available to open this link". E-mail
+  /// and phone links go to their app, and say so when the device has none.
+  Future<void> _launchUrlSmart(String url, {String? title}) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      CustomSnackbar.showError(context, 'This link is not valid.');
+      return;
+    }
+    if (AppLinks.isWeb(uri)) {
+      try {
+        if (await canLaunchUrl(uri) &&
+            await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      } catch (_) {
+        // Falls through to the in-app page.
+      }
+      await _openInApp(url, title: title);
+      return;
+    }
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Reported below.
+    }
+    if (!mounted) return;
+    CustomSnackbar.showError(context, AppLinks.failureMessage(uri));
+  }
+
+  /// Builds a tappable social icon with a coloured underline and calls [onPressed]
+  /// when tapped. [label] names the network but is not displayed.
   Widget _buildSocialButton(
     BuildContext context,
     String imagePath,
@@ -481,6 +564,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Builds the settings list inside section cards, wired to [SettingsProvider] and
+  /// `ThemeProvider`.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -569,7 +654,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 16),
 
-              /// Language & Region Section
+              // Language & Region Section
               SectionCard(
                 title: 'Language & Region',
                 icon: HugeIcons.strokeRoundedSettings02,
@@ -581,73 +666,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: const Icon(Icons.refresh, size: 18),
                 ),
                 children: [
+                  // Managed in Odoo: shown here, not changed from the app.
                   OdooDropdownTile(
+                    readOnly: true,
                     title: 'Language',
                     subtitle: 'Select your preferred language',
                     icon: HugeIcons.strokeRoundedTranslate,
-                   selectedValue: "English",
-                     options: [],
+                    selectedValue: "English",
+                    options: const [],
                     isLoading: settingsProvider.isLoadingLanguages,
-                    onChanged: (value) async {
-                    },
                     displayKey: 'name',
                     valueKey: 'code',
                     lastUpdated: settingsProvider.languagesUpdatedAt,
                   ),
                   OdooDropdownTile(
+                    readOnly: true,
                     title: 'Currency',
                     subtitle: 'Default currency for transactions',
                     icon: HugeIcons.strokeRoundedDollar01,
                     selectedValue: settingsProvider.selectedCurrency,
                     options: settingsProvider.availableCurrencies,
                     isLoading: settingsProvider.isLoadingCurrencies,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateCurrency(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Currency updated to ${settingsProvider.getCurrencyDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update currency: $e',
-                          );
-                        }
-                      }
-                    },
                     displayKey: 'full_name',
                     valueKey: 'name',
                     lastUpdated: settingsProvider.currenciesUpdatedAt,
                   ),
                   OdooDropdownTile(
+                    readOnly: true,
                     title: 'Timezone',
                     subtitle: 'Your local timezone',
                     icon: HugeIcons.strokeRoundedClock01,
                     selectedValue: settingsProvider.selectedTimezone,
                     options: settingsProvider.availableTimezones,
                     isLoading: settingsProvider.isLoadingTimezones,
-                    onChanged: (value) async {
-                      try {
-                        await settingsProvider.updateTimezone(value!);
-                        if (mounted) {
-                          CustomSnackbar.showSuccess(
-                            context,
-                            'Timezone updated to ${settingsProvider.getTimezoneDisplayName(value)}',
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          CustomSnackbar.showError(
-                            context,
-                            'Failed to update timezone: $e',
-                          );
-                        }
-                      }
-                    },
                     displayKey: 'name',
                     valueKey: 'code',
                     lastUpdated: settingsProvider.timezonesUpdatedAt,
@@ -664,33 +715,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'My Odoo Account',
                     subtitle: 'Access your Odoo account',
                     icon: HugeIcons.strokeRoundedGlobe02,
-                    onTap: () async {
-                      final prefs = await SharedPreferences.getInstance();
-                      final url = prefs.getString('lastServerUrl') ?? '';
-                      if (url.isNotEmpty) {
-                        _launchUrlSmart(url, title: 'Odoo Account');
-                      } else {
-                        if (mounted) {
-                          CustomSnackbar.showError(context, 'No server URL configured');
-                        }
-                      }
-                    },
+                    onTap: () => _openOdooPage(
+                      title: 'My Odoo Account',
+                      link: (s) => OdooWebLinks.myAccount(
+                        s.serverUrl,
+                        s.version,
+                        userId: s.userId,
+                      ),
+                    ),
                   ),
                   ActionTile(
                     title: 'Company Profile',
                     subtitle: 'View and edit company information',
                     icon: HugeIcons.strokeRoundedBuilding06,
-                    onTap: () async {
-                      final prefs = await SharedPreferences.getInstance();
-                      final url = prefs.getString('lastServerUrl') ?? '';
-                      if (url.isNotEmpty) {
-                        _launchUrlSmart('$url/web#action=base.action_res_company_form', title: 'Company Profile');
-                      } else {
-                        if (mounted) {
-                          CustomSnackbar.showError(context, 'No server URL configured');
-                        }
-                      }
-                    },
+                    onTap: () => _openOdooPage(
+                      title: 'Company Profile',
+                      link: (s) => OdooWebLinks.company(
+                        s.serverUrl,
+                        s.version,
+                        companyId: s.companyId,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -703,7 +748,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Documentation',
                     subtitle: 'Guides and resources',
                     icon: HugeIcons.strokeRoundedHelpCircle,
-                    onTap: () => _launchUrlSmart(
+                    onTap: () => _openInApp(
                       'https://www.odoo.com/documentation',
                       title: 'Documentation',
                     ),
@@ -712,7 +757,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Support',
                     subtitle: 'Get help from our support team',
                     icon: HugeIcons.strokeRoundedCustomerSupport,
-                    onTap: () => _launchUrlSmart(
+                    onTap: () => _openInApp(
                       'https://www.odoo.com/help',
                       title: 'Support',
                     ),
@@ -721,7 +766,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Help Center',
                     subtitle: 'Find answers to common questions',
                     icon: HugeIcons.strokeRoundedQuestion,
-                    onTap: () => _launchUrlSmart(
+                    onTap: () => _openInApp(
                       'https://www.odoo.com/forum/help-1',
                       title: 'Help Center',
                     ),

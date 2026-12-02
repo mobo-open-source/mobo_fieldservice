@@ -3,8 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/odoo_session_manager.dart';
 
+/// Holds user preferences (dark mode, notifications, reduced motion) and the
+/// Language and Region data for the settings screen.
+///
+/// Preferences and the cached language, currency and timezone lists are stored in
+/// `SharedPreferences`; the lists are refreshed from Odoo with built-in fallbacks
+/// when offline.
 class SettingsProvider extends ChangeNotifier {
+  /// True while a cache clear is in progress.
   bool _isLoading = false;
+  /// Message of the last failed operation, or null.
   String? _error;
 
   /// Loading states for Language & Region
@@ -23,16 +31,23 @@ class SettingsProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _availableCurrencies = [];
   List<Map<String, dynamic>> _availableTimezones = [];
 
+  /// When the language list was last fetched from Odoo.
   DateTime? _languagesUpdatedAt;
+  /// When the currency list was last fetched from Odoo.
   DateTime? _currenciesUpdatedAt;
+  /// When the timezone list was last fetched from Odoo.
   DateTime? _timezonesUpdatedAt;
 
+  /// Selected language code (an Odoo `res.lang` code such as `en_US`).
   String _selectedLanguage = 'en_US';
+  /// Selected currency name (ISO code such as `USD`).
   String _selectedCurrency = 'USD';
+  /// Selected timezone identifier (such as `UTC`).
   String _selectedTimezone = 'UTC';
 
   /// Getters
   bool get isLoading => _isLoading;
+  /// Message of the last failed operation, or null when there was none.
   String? get error => _error;
   bool get isDarkMode => _isDarkMode;
   bool get enableNotifications => _enableNotifications;
@@ -56,12 +71,18 @@ class SettingsProvider extends ChangeNotifier {
   String get selectedCurrency => _selectedCurrency;
   String get selectedTimezone => _selectedTimezone;
 
+  /// Loads the stored settings, then starts refreshing the Language and Region
+  /// lists from Odoo in the background without awaiting them.
   Future<void> initialize() async {
     await loadLocalSettings();
-    /// Fetch Language & Region data in background
+    // Fetch Language & Region data in background
     fetchAllLanguageRegionData();
   }
 
+  /// Restores preferences, selections, cached option lists and their timestamps
+  /// from `SharedPreferences`, then notifies listeners.
+  ///
+  /// Corrupt cached lists are ignored. On failure [error] is set.
   Future<void> loadLocalSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -69,12 +90,12 @@ class SettingsProvider extends ChangeNotifier {
       _reduceMotion = prefs.getBool('reduce_motion') ?? false;
       _isDarkMode = prefs.getBool('dark_mode') ?? false;
 
-      /// Load Language & Region settings
+      // Load Language & Region settings
       _selectedLanguage = prefs.getString('selected_language') ?? 'en_US';
       _selectedCurrency = prefs.getString('selected_currency') ?? 'USD';
       _selectedTimezone = prefs.getString('selected_timezone') ?? 'UTC';
 
-      /// Load cached data
+      // Load cached data
       final cachedLangs = prefs.getString('available_languages');
       final cachedCurrencies = prefs.getString('available_currencies');
       final cachedTimezones = prefs.getString('available_timezones');
@@ -101,7 +122,7 @@ class SettingsProvider extends ChangeNotifier {
         } catch (_) {}
       }
 
-      /// Load timestamps
+      // Load timestamps
       final langsTs = prefs.getInt('langs_updated_at');
       final currsTs = prefs.getInt('currs_updated_at');
       final tzTs = prefs.getInt('tz_updated_at');
@@ -123,6 +144,8 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  /// Persists preferences, selections, cached option lists and their timestamps to
+  /// `SharedPreferences`. Failures are recorded in [error] and not thrown.
   Future<void> saveLocalSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -130,12 +153,12 @@ class SettingsProvider extends ChangeNotifier {
       await prefs.setBool('reduce_motion', _reduceMotion);
       await prefs.setBool('dark_mode', _isDarkMode);
 
-      /// Save Language & Region settings
+      // Save Language & Region settings
       await prefs.setString('selected_language', _selectedLanguage);
       await prefs.setString('selected_currency', _selectedCurrency);
       await prefs.setString('selected_timezone', _selectedTimezone);
 
-      /// Save cached data
+      // Save cached data
       await prefs.setString(
         'available_languages',
         jsonEncode(_availableLanguages),
@@ -149,7 +172,7 @@ class SettingsProvider extends ChangeNotifier {
         jsonEncode(_availableTimezones),
       );
 
-      /// Save timestamps
+      // Save timestamps
       if (_languagesUpdatedAt != null) {
         await prefs.setInt(
           'langs_updated_at',
@@ -173,6 +196,7 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  /// Stores the dark mode flag and notifies listeners.
   Future<void> updateDarkMode(bool value) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -185,6 +209,7 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  /// Stores the notifications-enabled flag and notifies listeners.
   Future<void> updateNotifications(bool value) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -197,6 +222,7 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  /// Stores the reduce-motion flag and notifies listeners.
   Future<void> updateReduceMotion(bool value) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -242,7 +268,7 @@ class SettingsProvider extends ChangeNotifier {
         await saveLocalSettings();
       }
     } catch (e) {
-      /// Fallback to defaults
+      // Fallback to defaults
       if (_availableLanguages.isEmpty) {
         _availableLanguages = [
           {'code': 'en_US', 'name': 'English (US)'},
@@ -282,7 +308,7 @@ class SettingsProvider extends ChangeNotifier {
         await saveLocalSettings();
       }
     } catch (e) {
-      /// Fallback to defaults
+      // Fallback to defaults
       if (_availableCurrencies.isEmpty) {
         _availableCurrencies = [
           {'name': 'USD', 'full_name': 'US Dollar', 'symbol': '\$'},
@@ -332,7 +358,7 @@ class SettingsProvider extends ChangeNotifier {
         await saveLocalSettings();
       }
     } catch (e) {
-      /// Fallback to defaults
+      // Fallback to defaults
       if (_availableTimezones.isEmpty) {
         _availableTimezones = [
           {'code': 'UTC', 'name': 'UTC'},
@@ -413,6 +439,8 @@ class SettingsProvider extends ChangeNotifier {
     return language['name'] ?? code;
   }
 
+  /// Returns the full name of the currency with ISO name [code], or [code] itself
+  /// when it is not in the loaded list.
   String getCurrencyDisplayName(String code) {
     final currency = _availableCurrencies.firstWhere(
       (curr) => curr['name'] == code,
@@ -421,6 +449,8 @@ class SettingsProvider extends ChangeNotifier {
     return currency['full_name'] ?? code;
   }
 
+  /// Returns the display name of the timezone with identifier [code], or [code]
+  /// itself when it is not in the loaded list.
   String getTimezoneDisplayName(String code) {
     final timezone = _availableTimezones.firstWhere(
       (tz) => tz['code'] == code,
@@ -429,12 +459,19 @@ class SettingsProvider extends ChangeNotifier {
     return timezone['name'] ?? code;
   }
 
+  /// Placeholder that resets the reported cache size to zero and notifies
+  /// listeners; no real size is measured yet.
   Future<void> calculateCacheSize() async {
-    /// Placeholder for cache size calculation
+    // Placeholder for cache size calculation
     _cacheSize = 0.0;
     notifyListeners();
   }
 
+  /// Clears locally stored data while keeping the user's preferences.
+  ///
+  /// Runs [onClearProviderCaches] first, then removes every `SharedPreferences` key
+  /// except dark mode, notifications, reduce motion and the selected language,
+  /// currency and timezone. Failures are recorded in [error].
   Future<void> clearCache({Function? onClearProviderCaches}) async {
     try {
       _isLoading = true;

@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../shared/widgets/toggles/mobo_toggle.dart';
 
+/// Settings row with a leading icon, title, subtitle and a trailing [MoboToggle].
 class SwitchTile extends StatelessWidget {
+  /// Primary label (single line, ellipsized).
   final String title;
+  /// Explanatory text under the title.
   final String subtitle;
+  /// Leading HugeIcons icon data.
   final List<List<dynamic>> icon;
+  /// Current state of the toggle.
   final bool value;
+  /// Called with the new value when the toggle is flipped; null disables it.
   final Function(bool)? onChanged;
 
   const SwitchTile({
@@ -18,6 +24,7 @@ class SwitchTile extends StatelessWidget {
     this.onChanged,
   });
 
+  /// Builds the list tile with theme-aware text and icon colours.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

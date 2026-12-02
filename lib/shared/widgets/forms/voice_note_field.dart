@@ -26,6 +26,9 @@ class VoiceNoteField extends StatelessWidget {
     this.minLines = 5,
   });
 
+  /// Builds the multiline text field with a mic button in its bottom-right
+  /// corner; while [isListening] the field is tinted and outlined and shows a
+  /// "Listening..." hint.
   @override
   Widget build(BuildContext context) {
     return Stack(

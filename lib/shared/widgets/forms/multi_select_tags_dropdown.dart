@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Labelled multi-select dropdown for choosing tags (or any records) from a list
+/// of Odoo-style maps.
+///
+/// Each item is a map with at least an `id` and a `name` key. Selected items
+/// are shown as removable chips in the field (the first two, then "+N more")
+/// and the popup lists them first with checkboxes, a search box, "Clear All"
+/// and "Done" actions. [onSelectionChanged] receives the full updated list
+/// whenever the selection changes.
 class MultiSelectTagsDropdown extends StatefulWidget {
   final List<Map<String, dynamic>> items;
   final List<Map<String, dynamic>> initialValue;
@@ -30,17 +39,32 @@ class MultiSelectTagsDropdown extends StatefulWidget {
       _MultiSelectTagsDropdownState();
 }
 
+/// State for [MultiSelectTagsDropdown]; holds the current selection and the
+/// search controller shared by the popup.
 class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
+  /// Selected-tag colours in dark mode (as the CRM's `darkActiveFill` /
+  /// `darkActiveText`): a deep Mobo box with Mobo text lightened to stay
+  /// readable on it.
+  static final Color _darkTagFill = Color.alphaBlend(
+    AppColors.primary.withValues(alpha: 0.3),
+    AppColors.surfaceDark,
+  );
+  /// Text and icon colour of selected-tag chips in dark mode (lightened primary).
+  static final Color _darkTagText =
+      HSLColor.fromColor(AppColors.primary).withLightness(0.62).toColor();
+
   late List<Map<String, dynamic>> _selectedItems;
   final _key = GlobalKey<DropdownSearchState<Map<String, dynamic>>>();
   final _searchController = TextEditingController();
 
+  /// Seeds the selection from [MultiSelectTagsDropdown.initialValue].
   @override
   void initState() {
     super.initState();
     _selectedItems = List.from(widget.initialValue);
   }
 
+  /// Replaces the selection when the parent passes a different initial value.
   @override
   void didUpdateWidget(MultiSelectTagsDropdown oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -55,9 +79,11 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
     super.dispose();
   }
 
+  /// Whether [a] and [b] are the same record, compared by their `id`.
   bool _isSame(Map<String, dynamic> a, Map<String, dynamic> b) =>
       a['id'] == b['id'];
 
+  /// The items with the currently selected ones moved to the front.
   List<Map<String, dynamic>> get _sortedItems => [
         ...widget.items
             .where((i) => _selectedItems.any((s) => _isSame(s, i))),
@@ -65,6 +91,9 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
             .where((i) => !_selectedItems.any((s) => _isSame(s, i))),
       ];
 
+  /// Builds the [DropdownSearch] multi-selection field with its chip display and
+  /// custom popup, wrapped with a label when [MultiSelectTagsDropdown.label] is
+  /// set.
   @override
   Widget build(BuildContext context) {
     final isDark =
@@ -118,11 +147,15 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
                       return Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 4),
+                        // As the CRM tag chip: pale Mobo tint in light mode, a
+                        // deep Mobo box in dark.
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.18),
+                          color: isDark ? _darkTagFill : AppColors.primaryTint,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: AppColors.primary.withValues(alpha: 0.35),
+                            color: isDark
+                                ? AppColors.primary.withValues(alpha: 0.6)
+                                : AppColors.primary.withValues(alpha: 0.35),
                             width: 1,
                           ),
                         ),
@@ -131,10 +164,10 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
                           children: [
                             Text(
                               item['name'] ?? '',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
-                                color: AppColors.primary,
+                                color: isDark ? _darkTagText : AppColors.primary,
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -148,34 +181,28 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
                                 setState(() => _selectedItems = updated);
                                 widget.onSelectionChanged(updated);
                               },
-                              child: const Icon(
+                              child: Icon(
                                 Icons.close,
                                 size: 14,
-                                color: AppColors.primary,
+                                color: isDark ? _darkTagText : AppColors.primary,
                               ),
                             ),
                           ],
                         ),
                       );
                     }),
+                    // As the CRM: plain Mobo text, no chip of its own, so it
+                    // reads as a count rather than one more value.
                     if (extraCount > 0)
-                      Container(
+                      Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.grey[700]
-                              : Colors.grey[200],
-                          borderRadius: BorderRadius.circular(20),
-                        ),
                         child: Text(
                           '+$extraCount more',
                           style: TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: isDark
-                                ? Colors.grey[300]
-                                : Colors.grey[700],
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : AppColors.primary,
                           ),
                         ),
                       ),
@@ -183,6 +210,16 @@ class _MultiSelectTagsDropdownState extends State<MultiSelectTagsDropdown> {
                 ),
         );
       },
+
+      // Thin chevron, as every other dropdown field in the app.
+      dropdownButtonProps: DropdownButtonProps(
+        icon: HugeIcon(
+          icon: HugeIcons.strokeRoundedArrowDown01,
+          size: 18,
+          color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
 
       // ── Field border (grey outline, primary on focus) ────────────────────
       dropdownDecoratorProps: DropDownDecoratorProps(

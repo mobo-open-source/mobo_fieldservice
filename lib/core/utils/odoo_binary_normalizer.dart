@@ -37,7 +37,7 @@ class OdooBinaryNormalizer {
           try {
             data[key] = flat;
           } on TypeError {
-            /// A strictly-typed map that can't hold a String — not RPC JSON.
+            // A strictly-typed map that can't hold a String — not RPC JSON.
           }
         } else {
           normalize(value);

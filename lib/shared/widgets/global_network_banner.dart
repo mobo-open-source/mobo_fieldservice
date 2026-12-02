@@ -16,12 +16,17 @@ class GlobalNetworkBanner extends StatefulWidget {
   State<GlobalNetworkBanner> createState() => _GlobalNetworkBannerState();
 }
 
+/// State of [GlobalNetworkBanner]: tracks connectivity and shows or hides
+/// the offline banner.
 class _GlobalNetworkBannerState extends State<GlobalNetworkBanner> {
   bool _isOnline = true;
   bool _showBackOnline = false;
   Timer? _hideTimer;
   StreamSubscription<bool>? _sub;
 
+  /// Probes connectivity once for the initial state, then subscribes to
+  /// connectivity changes; a transition back online shows the green banner for
+  /// three seconds.
   @override
   void initState() {
     super.initState();
@@ -50,6 +55,7 @@ class _GlobalNetworkBannerState extends State<GlobalNetworkBanner> {
     });
   }
 
+  /// Cancels the connectivity subscription and the pending hide timer.
   @override
   void dispose() {
     _sub?.cancel();
@@ -57,6 +63,8 @@ class _GlobalNetworkBannerState extends State<GlobalNetworkBanner> {
     super.dispose();
   }
 
+  /// Builds the banner, animating its height between 0 and 32 depending on
+  /// whether it is offline or briefly showing "Back online".
   @override
   Widget build(BuildContext context) {
     final bool showOffline = !_isOnline;

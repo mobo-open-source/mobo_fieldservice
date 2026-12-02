@@ -6,10 +6,19 @@ import 'dart:async';
 import 'dart:math' as math;
 
 
+/// Shared scaffold of the login flow screens.
+///
+/// Draws the branded background, the app logo and name, a centered title and
+/// subtitle, and hosts the screen-specific [child] (usually a form) in a scrollable
+/// area whose input fields use the login look (white fill, no border).
 class LoginLayout extends StatelessWidget {
+  /// Heading shown above the form.
   final String title;
+  /// Smaller descriptive text shown under the [title].
   final String subtitle;
+  /// Screen-specific content, normally a [Form].
   final Widget child;
+  /// Optional back button; it is expected to be a [Positioned] widget placed over the stack.
   final Widget? backButton;
 
   const LoginLayout({
@@ -20,21 +29,22 @@ class LoginLayout extends StatelessWidget {
     this.backButton,
   });
 
+  /// Builds the background, header, scrollable form area and optional back button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    /// Let Flutter handle system UI automatically
+    // Let Flutter handle system UI automatically
 
     return Scaffold(
       body: Stack(children: [
-        /// Background
+        // Background
         Positioned.fill(
           child: Container(
             decoration: BoxDecoration(
               color: isDark ? Colors.grey[950] : Colors.grey[50],
               image: DecorationImage(
-                ///set your login image
+                //set your login image
                 image: AssetImage('assets/images/loginbg.png'),
                 fit: BoxFit.cover,
                 colorFilter: ColorFilter.mode(
@@ -48,12 +58,12 @@ class LoginLayout extends StatelessWidget {
           ),
         ),
 
-        /// Main content
+        // Main content
         LayoutBuilder(
           builder: (context, viewportConstraints) {
             return Column(
               children: [
-                /// App name and logo at the top
+                // App name and logo at the top
                 SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.only(top: 68),
@@ -61,7 +71,7 @@ class LoginLayout extends StatelessWidget {
                   ),
                 ),
 
-                /// Scrollable content area for sign-in form
+                // Scrollable content area for sign-in form
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -78,11 +88,11 @@ class LoginLayout extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                /// Sign In header
+                                // Sign In header
                                 _buildSignInHeader(),
                                 const SizedBox(height: 40),
 
-                                /// Form section with consistent theme
+                                // Form section with consistent theme
                                 Theme(
                                   data: Theme.of(context).copyWith(
                                     inputDecorationTheme: Theme.of(context)
@@ -130,7 +140,7 @@ class LoginLayout extends StatelessWidget {
           },
         ),
 
-        /// Back button (if provided)
+        // Back button (if provided)
         if (backButton != null) backButton!,
       ]),
     );
@@ -143,16 +153,26 @@ class LoginLayout extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Image.asset(
-            "assets/images/barcode-app-removebg.png",
-            width: 80,
-            height: 80,
-            fit: BoxFit.contain,
+          // The PNG carries ~16 percent transparent padding on every side;
+          // Align's width/heightFactor crops it off so the gap to the name is real.
+          ClipRect(
+            child: Align(
+              widthFactor: 0.69,
+              heightFactor: 0.69,
+              child: Image.asset(
+                "assets/logo_white_transparent.png",
+                // ~35px of visible gear: about the height of the 28px name
+                // beside it, so the two read as one lockup.
+                width: 50,
+                height: 50,
+                fit: BoxFit.contain,
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
-          /// `Flexible` + `FittedBox` lets the name shrink to fit on
-          /// narrow screens instead of overflowing past the edge of the
-          /// screen at its full fontSize: 28.
+          const SizedBox(width: 10),
+          // `Flexible` + `FittedBox` lets the name shrink to fit on
+          // narrow screens instead of overflowing past the edge of the
+          // screen at its full fontSize: 28.
           Flexible(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -177,7 +197,7 @@ class LoginLayout extends StatelessWidget {
   Widget _buildSignInHeader() {
     return Column(
       children: [
-        /// "Sign In" text
+        // "Sign In" text
         Text(
           title,
           style: GoogleFonts.montserrat(
@@ -189,7 +209,7 @@ class LoginLayout extends StatelessWidget {
         ),
         const SizedBox(height: 8),
 
-        /// Subtitle text
+        // Subtitle text
         Text(
           subtitle,
           style: GoogleFonts.manrope(
@@ -206,24 +226,34 @@ class LoginLayout extends StatelessWidget {
 
 /// Common text field builder for login screens
 class LoginTextField extends StatelessWidget {
+  /// Controller holding the field text.
   final TextEditingController controller;
+  /// Placeholder text shown while the field is empty.
   final String hint;
+  /// Icon shown at the start of the field.
   final Widget prefixIcon;
   final TextInputType? keyboardType;
+  /// Whether the text is hidden (password fields).
   final bool obscureText;
   final bool enabled;
   final String? Function(String?)? validator;
   final Widget? suffixIcon;
+  /// When true, an error icon replaces the suffix icon.
   final bool hasError;
   final ValueChanged<String>? onChanged;
   final AutovalidateMode? autovalidateMode;
   final FocusNode? focusNode;
   final bool autofocus;
+  /// Keyboard action button (e.g. next / done).
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onFieldSubmitted;
+  /// Autofill hints for password managers (username, password...).
   final List<String>? autofillHints;
+  /// Optional override of the validation message style.
   final TextStyle? errorStyle;
+  /// Optional border used when the field is invalid.
   final InputBorder? errorBorder;
+  /// Optional border used when the field is invalid and focused.
   final InputBorder? focusedErrorBorder;
 
   const LoginTextField({
@@ -249,6 +279,7 @@ class LoginTextField extends StatelessWidget {
     this.focusedErrorBorder,
   });
 
+  /// Builds the white, borderless [TextFormField] used across the login screens.
   @override
   Widget build(BuildContext context) {
     return TextFormField(
@@ -310,11 +341,16 @@ class LoginTextField extends StatelessWidget {
 
 /// Common dropdown field builder for login screens
 class LoginDropdownField extends StatefulWidget {
+  /// Text shown when no database is selected.
   final String hint;
+  /// Currently selected item; ignored if it is not part of [items].
   final String? value;
+  /// Selectable items; duplicates are removed before display.
   final List<String> items;
+  /// Called with the chosen item; a null callback disables the field.
   final void Function(String?)? onChanged;
   final String? Function(String?)? validator;
+  /// When true and nothing is selected, an error icon is shown.
   final bool hasError;
   final AutovalidateMode? autovalidateMode;
 
@@ -333,8 +369,11 @@ class LoginDropdownField extends StatefulWidget {
   State<LoginDropdownField> createState() => _LoginDropdownFieldState();
 }
 
+/// State for [LoginDropdownField]; manages the overlay list that implements the dropdown menu.
 class _LoginDropdownFieldState extends State<LoginDropdownField> {
+  /// Anchors the overlay menu to the field.
   final LayerLink _layerLink = LayerLink();
+  /// The open dropdown menu, or null when it is closed.
   OverlayEntry? _overlayEntry;
 
   @override
@@ -343,31 +382,37 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
     super.dispose();
   }
 
+  /// Dismisses the keyboard, waits for it to close and then opens the dropdown menu.
   Future<void> _handleMenuOpen(BuildContext context) async {
-    /// Close keyboard immediately
+    // Close keyboard immediately
     FocusScope.of(context).unfocus();
 
-    /// Wait for keyboard to close, then open dropdown
+    // Wait for keyboard to close, then open dropdown
     await Future.delayed(const Duration(milliseconds: 250));
 
     if (!mounted) return;
     _showDropdownOverlay();
   }
 
+  /// Opens the dropdown as an overlay below the field.
+  ///
+  /// The list is limited to five visible rows and to the space left under the
+  /// field; tapping outside closes it. Does nothing when there are no items or the
+  /// menu is already open.
   void _showDropdownOverlay() {
     final uniqueItems = widget.items.toSet().toList();
     if (uniqueItems.isEmpty) return;
     if (_overlayEntry != null) return; /// already open
 
-    /// Calculate field width
+    // Calculate field width
     final renderBox = context.findRenderObject() as RenderBox?;
     final fieldWidth = renderBox?.size.width ?? (MediaQuery.of(context).size.width - 48);
-    /// Calculate dynamic height so the dropdown doesn't hit the bottom of the screen
+    // Calculate dynamic height so the dropdown doesn't hit the bottom of the screen
     final fieldOffset = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
     final screenHeight = MediaQuery.of(context).size.height;
     final fieldHeight = renderBox?.size.height ?? 0;
     final availableBelow = screenHeight - (fieldOffset.dy + fieldHeight) - 16; // keep 16px margin
-    /// Limit visible items to 5 rows (others scroll)
+    // Limit visible items to 5 rows (others scroll)
     const double itemHeight = 44.0; // consistent row height
     const double listVerticalPadding = 16.0; // 8 top + 8 bottom
     final double heightForFiveItems = itemHeight * 5 + listVerticalPadding;
@@ -380,7 +425,7 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
     _overlayEntry = OverlayEntry(
       builder: (overlayContext) => Stack(
         children: [
-          /// Tap outside to dismiss
+          // Tap outside to dismiss
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -449,7 +494,7 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
       ),
     );
 
-    /// Insert into overlay layer after build frame
+    // Insert into overlay layer after build frame
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _overlayEntry == null) return;
       final overlayState = Overlay.maybeOf(context);
@@ -459,15 +504,18 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
     });
   }
 
+  /// Closes the dropdown menu.
   void _hideDropdown() {
     _removeOverlay();
   }
 
+  /// Removes the overlay entry, if any.
   void _removeOverlay() {
     _overlayEntry?.remove();
     _overlayEntry = null;
   }
 
+  /// Builds a form field that mirrors the externally supplied value and opens the overlay menu on tap.
   @override
   Widget build(BuildContext context) {
     final uniqueItems = widget.items.toSet().toList();
@@ -481,16 +529,16 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
       validator: widget.validator,
       autovalidateMode: widget.autovalidateMode,
       builder: (field) {
-        /// Keep the FormField's internal value in sync with the external widget.value
+        // Keep the FormField's internal value in sync with the external widget.value
         final externalValue = uniqueItems.contains(widget.value) ? widget.value : null;
         if (field.value != externalValue) {
-          /// Schedule the change after build to avoid setState during build
+          // Schedule the change after build to avoid setState during build
           WidgetsBinding.instance.addPostFrameCallback((_) {
             field.didChange(externalValue);
           });
         }
 
-        /// Always use the external (provider-backed) value for display
+        // Always use the external (provider-backed) value for display
         final effectiveValue = externalValue;
         final showErrorIcon =
             widget.hasError && (effectiveValue == null || effectiveValue.isEmpty);
@@ -570,6 +618,7 @@ class _LoginDropdownFieldState extends State<LoginDropdownField> {
 
 /// Common error display widget
 class LoginErrorDisplay extends StatelessWidget {
+  /// Message to show, or null to show nothing.
   final String? error;
 
   const LoginErrorDisplay({
@@ -577,6 +626,7 @@ class LoginErrorDisplay extends StatelessWidget {
     required this.error,
   });
 
+  /// Builds the error row with a cross-fade; reserves a fixed height so the layout does not jump.
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -618,6 +668,7 @@ class LoginErrorDisplay extends StatelessWidget {
 class LoginUrlTextField extends StatefulWidget {
   final TextEditingController controller;
   final String hint;
+  /// Icon shown at the start of the field, before the protocol selector.
   final IconData prefixIcon;
   final bool enabled;
   final String? Function(String?)? validator;
@@ -626,8 +677,11 @@ class LoginUrlTextField extends StatefulWidget {
   final AutovalidateMode? autovalidateMode;
   final FocusNode? focusNode;
   final bool autofocus;
+  /// Protocol currently selected in the dropdown (`http://` or `https://`).
   final String selectedProtocol;
+  /// Called when the protocol changes, either via the menu or because a typed URL contained one.
   final ValueChanged<String>? onProtocolChanged;
+  /// Shows a small progress indicator in the field (e.g. while databases are fetched).
   final bool isLoading;
   /// Notifies parent when user typed/pasted a full URL with protocol (http/https)
   final VoidCallback? onProtocolAutoDetected;
@@ -654,13 +708,15 @@ class LoginUrlTextField extends StatefulWidget {
   State<LoginUrlTextField> createState() => _LoginUrlTextFieldState();
 }
 
+/// State for [LoginUrlTextField]; detects a protocol typed or pasted into the field and moves it to the selector.
 class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
+  /// Re-entrancy guard set while the controller text is rewritten by [_handleTypedProtocolInField].
   bool _isAdjustingText = false;
 
   @override
   void initState() {
     super.initState();
-    /// Listen for user typing/pasting a full URL including protocol
+    // Listen for user typing/pasting a full URL including protocol
     widget.controller.addListener(_handleTypedProtocolInField);
   }
 
@@ -670,6 +726,10 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     super.dispose();
   }
 
+  /// Detects a leading `http://` or `https://` in the text.
+  ///
+  /// When found, notifies the parent, updates the protocol selector and strips the
+  /// protocol from the field so only the host remains.
   void _handleTypedProtocolInField() {
     if (_isAdjustingText) return;
     final raw = widget.controller.text;
@@ -688,22 +748,22 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     }
 
     if (detectedProtocol != null) {
-      /// Inform parent that a full URL with protocol was entered
+      // Inform parent that a full URL with protocol was entered
       widget.onProtocolAutoDetected?.call();
       _isAdjustingText = true;
       try {
-        /// Update protocol selector if different
+        // Update protocol selector if different
         if (widget.onProtocolChanged != null &&
             widget.selectedProtocol != detectedProtocol) {
           widget.onProtocolChanged!(detectedProtocol);
         }
 
-        /// Strip protocol from the text field so only domain/host remains
+        // Strip protocol from the text field so only domain/host remains
         if (domain != raw) {
           widget.controller
             ..text = domain
             ..selection = TextSelection.collapsed(offset: domain.length);
-          /// Propagate sanitized value to parent listeners
+          // Propagate sanitized value to parent listeners
           widget.onChanged?.call(domain);
         }
       } finally {
@@ -712,17 +772,19 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     }
   }
 
+  /// Dismisses the keyboard, waits for it to close and then opens the protocol menu.
   Future<void> _handleProtocolMenuOpen(BuildContext context) async {
-    /// Close keyboard immediately
+    // Close keyboard immediately
     FocusScope.of(context).unfocus();
 
-    /// Wait for keyboard to close, then open dropdown
+    // Wait for keyboard to close, then open dropdown
     await Future.delayed(const Duration(milliseconds: 250));
 
     if (!mounted) return;
     _openProtocolMenu(context);
   }
 
+  /// Shows the `http://` / `https://` popup menu below the field and reports the selection.
   Future<void> _openProtocolMenu(BuildContext context) async {
     final RenderBox? button = context.findRenderObject() as RenderBox?;
     if (button == null) return;
@@ -767,6 +829,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
     }
   }
 
+  /// Builds the URL field with a server icon, the protocol selector and a loading or error indicator.
   @override
   Widget build(BuildContext context) {
     return TextFormField(
@@ -792,7 +855,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
         prefixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            /// Server icon
+            // Server icon
             Padding(
               padding: const EdgeInsets.only(left: 12, right: 8),
               child: Icon(
@@ -801,7 +864,7 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
                 color: widget.enabled ? Colors.black54 : Colors.black26,
               ),
             ),
-            /// Protocol dropdown
+            // Protocol dropdown
             Container(
               decoration: BoxDecoration(
                 border: Border(
@@ -850,25 +913,32 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
           minWidth: 0,
           minHeight: 0,
         ),
-        suffixIcon: widget.hasError
-            ? Icon(
-          Icons.error_outline,
-          color: Colors.red,
-          size: 20,
-        )
-            : widget.isLoading
-                ? Padding(
-                    padding: const EdgeInsets.all(12.0),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.black54),
-                      ),
-                    ),
-                  )
-                : null,
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.isLoading)
+              Padding(
+                padding: const EdgeInsets.only(right: 20),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.black54),
+                  ),
+                ),
+              )
+            else if (widget.hasError && !widget.isLoading)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(
+                  Icons.error_outline,
+                  color: Colors.red,
+                  size: 20,
+                ),
+              ),
+          ],
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -886,12 +956,21 @@ class _LoginUrlTextFieldState extends State<LoginUrlTextField> {
   }
 }
 
+/// Black, full-width action button of the login screens.
+///
+/// Disabled while [isLoading]; shows [loadingWidget] instead of the label then.
 class LoginButton extends StatelessWidget {
+  /// Button label.
   final String text;
+  /// Tap callback; null disables the button.
   final VoidCallback? onPressed;
+  /// Whether an operation is in progress; disables the button.
   final bool isLoading;
+  /// Content shown instead of the label while [isLoading] is true.
   final Widget? loadingWidget;
+  /// Overrides the theme's disabled background colour.
   final Color? disabledBackgroundColor;
+  /// Overrides the theme's disabled text colour.
   final Color? disabledForegroundColor;
 
   const LoginButton({

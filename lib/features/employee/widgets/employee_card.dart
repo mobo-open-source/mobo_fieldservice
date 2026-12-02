@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 import '../model/employee_model.dart';
 
+/// List card for one assignee (employee, equipment or placeholder entry).
+///
+/// Shows the avatar, name, job-title badge, phone and email, with italic
+/// placeholders when the phone or email is missing.
 class AssigneeCard extends StatelessWidget {
   final AssigneeModel assignee;
   final bool isDark;
@@ -119,6 +123,7 @@ class AssigneeCard extends StatelessWidget {
 
 // ── Meta row ─────────────────────────────────────────────────────────────────
 
+/// Single-line meta text (phone or email); rendered dimmed and italic when [isEmpty].
 class _MetaRow extends StatelessWidget {
   final String label;
   final Color color;
@@ -148,6 +153,10 @@ class _MetaRow extends StatelessWidget {
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
 
+/// Circular avatar for an assignee.
+///
+/// Uses an icon for equipment, "Open Shifts" and unassigned entries, the decoded
+/// photo when available, and falls back to initials otherwise.
 class AssigneeAvatar extends StatelessWidget {
   final AssigneeModel assignee;
   final double size;
@@ -156,6 +165,27 @@ class AssigneeAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Equipment (a crane, a laptop...) and the "Open Shifts" entry have no
+    // photo: show an icon instead.
+    if (assignee.isMaterial || assignee.isOpenShifts || assignee.isUnassigned) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: primaryColor.withValues(alpha: 0.10),
+        ),
+        child: Icon(
+          assignee.isOpenShifts
+              ? Icons.event_available_rounded
+              : assignee.isUnassigned
+              ? Icons.person_off_outlined
+              : Icons.handyman_rounded,
+          size: size * 0.46,
+          color: primaryColor,
+        ),
+      );
+    }
     if (assignee.avatar.isNotEmpty) {
       return ClipOval(
         child: Image.memory(
@@ -172,6 +202,7 @@ class AssigneeAvatar extends StatelessWidget {
   }
 }
 
+/// Circle showing up to two uppercase initials of [name]; used when there is no photo.
 class _Initials extends StatelessWidget {
   final String name;
   final double size;

@@ -1,8 +1,11 @@
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 import 'package:flutter/material.dart';
 
+/// Pill-shaped on/off switch in the brand colours with an animated thumb.
 class MoboToggle extends StatelessWidget {
+  /// Whether the switch is on.
   final bool value;
+  /// Called with the new value on tap; the switch ignores taps when null.
   final ValueChanged<bool>? onChanged;
 
   const MoboToggle({

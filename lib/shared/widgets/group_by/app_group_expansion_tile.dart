@@ -3,6 +3,13 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
 /// Standardized group expansion tile matching the reference design layout.
+/// Collapsible card for one group of a grouped list.
+///
+/// The header shows an icon, the group [label] and a pluralised "[count]
+/// [itemLabel]" caption, plus an optional [extraTrailing] widget and an
+/// expand/collapse chevron. Tapping it calls [onToggle]; the parent owns the
+/// [isExpanded] state and the [children] shown when expanded. [icon] may be a
+/// HugeIcon icon or a Material [IconData].
 class AppGroupExpansionTile extends StatelessWidget {
   final String label;
   final int count;
@@ -27,6 +34,8 @@ class AppGroupExpansionTile extends StatelessWidget {
     required this.children,
   });
 
+  /// Builds the card with its tappable header and an animated body that cross-fades
+  /// between the [children] list and nothing.
   @override
   Widget build(BuildContext context) {
     final dividerColor = isDark
@@ -63,7 +72,7 @@ class AppGroupExpansionTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          /// ── Header ──────────────────────────────────────────────
+          // ── Header ──────────────────────────────────────────────
           InkWell(
             splashColor: Colors.transparent,
             highlightColor: Colors.transparent,
@@ -128,7 +137,7 @@ class AppGroupExpansionTile extends StatelessWidget {
             ),
           ),
 
-          /// ── Animated Expandable Body ────────────────────────────
+          // ── Animated Expandable Body ────────────────────────────
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 220),
             crossFadeState: isExpanded

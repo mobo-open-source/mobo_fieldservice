@@ -9,17 +9,29 @@ import '../provider/task_provider.dart';
 import 'package:mobo_feild_service/shared/widgets/badges/corner_timer_badge.dart';
 import 'package:mobo_feild_service/features/dashboard/provider/timesheet_provider.dart';
 
+/// List card for a single task.
+///
+/// Shows the name, priority stars, stage badge, customer and scheduled window,
+/// with a corner timer badge while a timer is running. Tapping opens the task
+/// detail screen and applies any change it returns to [TaskProvider].
 class TaskCard extends StatelessWidget {
   final TaskModel task;
   final bool isDark;
 
   const TaskCard({super.key, required this.task, required this.isDark});
 
+  /// Maps a stage label to its badge colour via [TaskStatusColors].
   Color _stageColor(String stage) => TaskStatusColors.forStage(stage);
 
+  /// Builds the tappable card and overlays the corner timer badge.
+  ///
+  /// On return from the detail screen, an updated [TaskModel] replaces the item in
+  /// memory, while a `true` result triggers a full refresh.
   @override
   Widget build(BuildContext context) {
-    final stageColor = _stageColor(task.stageName);
+    // A done task keeps its stage in Odoo; the badge says Done, as Odoo's
+    // form does.
+    final stageColor = _stageColor(task.statusLabel);
 
     return GestureDetector(
       onTap: () async {
@@ -37,7 +49,7 @@ class TaskCard extends StatelessWidget {
       // badge itself needs) so only this card rebuilds when its timer
       // starts/stops -- never once a second, and never any other card.
       child: Selector<TimesheetProvider, bool>(
-        selector: (_, p) => p.isTimerRunning && p.activeTaskId == task.id,
+        selector: (_, p) => p.isRunningOn(task.id),
         builder: (context, isRunning, _) {
           return Stack(
             children: [
@@ -57,6 +69,8 @@ class TaskCard extends StatelessWidget {
     );
   }
 
+  /// Builds the card body; [timerRunning] reserves space on the right of the
+  /// schedule line for the corner timer badge.
   Widget _buildCard(bool isDark, Color stageColor, {bool timerRunning = false}) {
     return Container(
       decoration: BoxDecoration(
@@ -109,7 +123,7 @@ class TaskCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                 ],
-                if (task.stageName.isNotEmpty)
+                if (task.statusLabel.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -121,7 +135,7 @@ class TaskCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      task.stageName,
+                      task.statusLabel,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

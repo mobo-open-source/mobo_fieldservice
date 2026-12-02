@@ -1,3 +1,5 @@
+import 'package:mobo_feild_service/shared/widgets/pinned_action_bar.dart';
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import '../../../shared/widgets/animations/animations.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -17,8 +19,15 @@ import '../services/worksheet_service.dart';
 import '../../../shared/widgets/signature/signature_painter.dart';
 import '../../../core/services/fsm_gateway.dart';
 
+/// Dynamic worksheet form for a task (Odoo 17-19) or visit (Odoo 20).
+///
+/// Builds its inputs from the worksheet model's field metadata (or, on Odoo 20, from
+/// the visit's worksheet properties), saves the values back to Odoo and pops with
+/// `true` once saved.
 class WorksheetScreen extends StatefulWidget {
+  /// Id of the task or visit the worksheet belongs to.
   final int taskId;
+  /// Name of the task or visit; shown in the app bar and used as the worksheet's `name`.
   final String taskName;
 
   const WorksheetScreen({
@@ -31,18 +40,30 @@ class WorksheetScreen extends StatefulWidget {
   State<WorksheetScreen> createState() => _WorksheetScreenState();
 }
 
+/// State for [WorksheetScreen]: loads the worksheet definition and record, holds the
+/// form values and submits them.
 class _WorksheetScreenState extends State<WorksheetScreen> {
+  /// Service used to read and write worksheet data.
   final _service = WorksheetService();
 
+  /// True while the worksheet action (model and task link field) is being resolved.
   bool _loadingAction = true;
+  /// True while the worksheet model's field metadata is being loaded.
   bool _loadingFields = false;
+  /// True while the existing worksheet record is being loaded.
   bool _loadingRecord = false;
+  /// True while a save is in flight; shows the overlay loader and disables the save button.
   bool _saving = false;
+  /// Load error shown instead of the form, or null.
   String? _errorMessage;
 
+  /// Technical name of the worksheet model (Odoo 17-19), resolved from the task's action.
   String? _worksheetModel;
+  /// Name of the many2one field on the worksheet model that points to the task.
   String _taskLinkField = 'x_project_task_id';
+  /// Metadata of the fields the form renders, in server order.
   List<WorksheetFieldMeta> _fields = [];
+  /// Id of the existing worksheet record; null until one is created (the visit id on Odoo 20).
   int? _recordId;
 
   /// Odoo 20 Planning only -- the visit's own `worksheet_properties`
@@ -50,12 +71,17 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
   /// overwrite each property's `value` (see
   /// `WorksheetService.writeSlotWorksheet`).
   bool _isPlanning = false;
+  /// The visit's unmodified `worksheet_properties` list (Odoo 20), used as the template when saving.
   List<Map<String, dynamic>> _rawProperties = [];
 
+  /// Holds the current value of every field and their text controllers.
   late WorksheetFormController _formCtrl;
+  /// Whether [_formCtrl] has been created (it is `late` and disposed only then).
   bool _formInitialised = false;
 
+  /// Selectable options for each many2one/many2many field, keyed by field name.
   final Map<String, List<RelationOption>> _relationCache = {};
+  /// Whether the options of a relational field (by field name) are still loading.
   final Map<String, bool> _relationLoading = {};
 
   @override
@@ -70,8 +96,13 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     super.dispose();
   }
 
-  /// ── Data loading ─────────────────────────────────────────────────────────
+  // ── Data loading ─────────────────────────────────────────────────────────
 
+  /// Loads the worksheet step by step: action, field metadata, then the record.
+  ///
+  /// Shows defaults when no record exists yet, forces `name` to the task name and
+  /// starts loading relation options in the background. Odoo 20 takes a shorter
+  /// path, see [_loadPlanningWorksheet].
   Future<void> _load() async {
     setState(() {
       _loadingAction = true;
@@ -130,7 +161,7 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
       _formCtrl.loadDefaults();
     }
 
-    /// Always set name field to task name (auto-fill, not user-editable)
+    // Always set name field to task name (auto-fill, not user-editable)
     _formCtrl.set('name', widget.taskName);
     _formInitialised = true;
 
@@ -188,6 +219,7 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     setState(() => _loadingRecord = false);
   }
 
+  /// Loads the selectable records for the relational field [f] into the option cache.
   Future<void> _loadRelationOptions(WorksheetFieldMeta f) async {
     if (f.relation == null) return;
     setState(() => _relationLoading[f.name] = true);
@@ -199,8 +231,12 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     });
   }
 
-  /// ── Submit ────────────────────────────────────────────────────────────────
+  // ── Submit ────────────────────────────────────────────────────────────────
 
+  /// Validates required fields and saves the worksheet.
+  ///
+  /// Odoo 20 writes the visit's properties; otherwise it updates the existing record or
+  /// creates one linked to the task. Shows a snackbar and pops with `true` on success.
   Future<void> _submit() async {
     final errors = _formCtrl.validate();
     if (errors.isNotEmpty) {
@@ -252,20 +288,23 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     }
   }
 
+  /// Refreshes the form after a field value changes (passed to the field widgets as `onChanged`).
   void _rebuild() => setState(() {});
 
+  /// Whether [f] is shown; hides the helper `x_studio_binary_*` fields.
   bool _shouldShowField(WorksheetFieldMeta f) {
     final n = f.name.toLowerCase();
     if (n.startsWith('x_studio_binary_')) return false;
     return true;
   }
 
-  /// ── Build ─────────────────────────────────────────────────────────────────
+  // ── Build ─────────────────────────────────────────────────────────────────
 
+  /// Builds the screen; the save button only appears once the form is ready and error-free.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.scaffoldDark : const Color(0xFFF2F3F7);
+    final bg = isDark ? Colors.grey[900]! : const Color(0xFFF3F3F3);
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -285,6 +324,7 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     );
   }
 
+  /// Builds the app bar with the "Worksheet" title and the task name underneath.
   AppBar _buildAppBar(bool isDark, Color bg) {
     return AppBar(
       elevation: 0,
@@ -327,6 +367,7 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     );
   }
 
+  /// Returns the loading phase, an error state, or the form (with a saving overlay) for the current state.
   Widget _buildBody(bool isDark) {
     if (_loadingAction || _loadingFields || _loadingRecord) {
       return _LoadingPhase(
@@ -360,16 +401,14 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
           Container(
             color: Colors.black26,
             child: const Center(
-              child: CircularProgressIndicator(
-                color: primaryColor,
-                strokeWidth: 2.5,
-              ),
+              child: MoboLoader(color: primaryColor),
             ),
           ),
       ],
     );
   }
 
+  /// Builds the scrollable card containing one row per visible field.
   Widget _buildForm(bool isDark) {
     final cardBg = isDark ? AppColors.cardDark : Colors.white;
     final shadow = BoxShadow(
@@ -427,36 +466,25 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     );
   }
 
+  /// Builds the pinned save button; reads "Update Worksheet" when a record already exists.
   Widget _buildSaveButton(bool isDark) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        10,
-        16,
-        MediaQuery.of(context).padding.bottom + 12,
-      ),
+    return PinnedActionBar(
       child: SizedBox(
-        height: 52,
+        height: 48,
         child: ElevatedButton(
           onPressed: _saving ? null : _submit,
           style: ElevatedButton.styleFrom(
             backgroundColor: primaryColor,
-            disabledBackgroundColor: AppColors.buttonDisabledBg(isDark),
-            disabledForegroundColor: AppColors.buttonDisabledFg,
+            // Only disabled while saving: stay Mobo behind the loader.
+            disabledBackgroundColor: primaryColor,
+            disabledForegroundColor: Colors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             elevation: 0,
           ),
           child: _saving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
+              ? const ButtonLoading(label: 'Saving...')
               : Text(
                   _recordId != null ? 'Update Worksheet' : 'Save Worksheet',
                   style: const TextStyle(
@@ -470,10 +498,13 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     );
   }
 
-  /// ── Per-field row ─────────────────────────────────────────────────────────
+  // ── Per-field row ─────────────────────────────────────────────────────────
 
+  /// Builds a field with its label above it (red `*` when required).
+  ///
+  /// Boolean fields draw their own inline label, so they skip the label row.
   Widget _buildFieldRow(bool isDark, WorksheetFieldMeta f) {
-    /// Boolean renders its own label inline — skip the label row
+    // Boolean renders its own label inline — skip the label row
     if (f.type == 'boolean' && !f.readonly) {
       return _buildFieldWidget(isDark, f);
     }
@@ -504,6 +535,10 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
     );
   }
 
+  /// Chooses the input widget for [f] by its Odoo field type.
+  ///
+  /// Read-only fields and `name` are shown as plain values; binary fields whose name or
+  /// label mentions "sign" get the signature pad; unknown types fall back to text.
   Widget _buildFieldWidget(bool isDark, WorksheetFieldMeta f) {
     if (f.readonly || f.name == 'name') {
       return _ReadonlyValue(isDark: isDark, field: f, formCtrl: _formCtrl);
@@ -619,11 +654,13 @@ class _WorksheetScreenState extends State<WorksheetScreen> {
   }
 }
 
+/// Rounded filled background shared by the worksheet inputs.
 BoxDecoration _fieldDeco(bool isDark) => BoxDecoration(
   color: isDark ? AppColors.inputFillDark : AppColors.inputFillLight,
   borderRadius: BorderRadius.circular(10),
 );
 
+/// Filled, borderless text input style with the brand-coloured focus border; [hint] is the placeholder.
 InputDecoration _inputDeco(bool isDark, String hint) => InputDecoration(
   hintText: hint,
   hintStyle: TextStyle(
@@ -651,6 +688,10 @@ InputDecoration _inputDeco(bool isDark, String hint) => InputDecoration(
   ),
 );
 
+/// Displays a field value as non-editable text.
+///
+/// Resolves many2one/many2many names, selection labels and Yes/No for booleans, and
+/// shows a dash when empty.
 class _ReadonlyValue extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -662,6 +703,7 @@ class _ReadonlyValue extends StatelessWidget {
     required this.formCtrl,
   });
 
+  /// Converts the stored value to display text according to the field type.
   @override
   Widget build(BuildContext context) {
     final v = formCtrl.values[field.name];
@@ -700,6 +742,7 @@ class _ReadonlyValue extends StatelessWidget {
   }
 }
 
+/// Single-line text input for `char` fields, limited to the field's size.
 class _CharField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -731,6 +774,7 @@ class _CharField extends StatelessWidget {
   }
 }
 
+/// Multi-line text input for `text` fields.
 class _TextAreaField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -763,6 +807,7 @@ class _TextAreaField extends StatelessWidget {
   }
 }
 
+/// Monospace editor for `html` fields; the raw HTML is edited as text (no rich-text editor).
 class _HtmlField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -821,6 +866,7 @@ class _HtmlField extends StatelessWidget {
   }
 }
 
+/// Digits-only input for `integer` fields; an empty value is stored as 0.
 class _IntegerField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -853,6 +899,7 @@ class _IntegerField extends StatelessWidget {
   }
 }
 
+/// Decimal input for `float` fields; an empty or invalid value is stored as 0.0.
 class _FloatField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -887,6 +934,7 @@ class _FloatField extends StatelessWidget {
   }
 }
 
+/// Label with a checkbox for `boolean` fields; tapping anywhere on the row toggles it.
 class _BooleanField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -948,6 +996,7 @@ class _BooleanField extends StatelessWidget {
   }
 }
 
+/// Dropdown for `selection` fields, with a "Select" entry that clears the value.
 class _SelectionField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -961,6 +1010,7 @@ class _SelectionField extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Builds the dropdown items from the field's selection pairs, skipping empty and duplicate values.
   @override
   Widget build(BuildContext context) {
     final rawCurrent = formCtrl.values[field.name]?.toString();
@@ -993,9 +1043,10 @@ class _SelectionField extends StatelessWidget {
             fontSize: 14,
             color: isDark ? Colors.white : Colors.black87,
           ),
-          icon: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: isDark ? Colors.white38 : Colors.black38,
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowDown01,
+            size: 18,
+            color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
           ),
           items: items,
           onChanged: (v) {
@@ -1008,6 +1059,7 @@ class _SelectionField extends StatelessWidget {
   }
 }
 
+/// Tappable date field; stores the chosen day as `yyyy-MM-dd`.
 class _DateField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -1021,6 +1073,7 @@ class _DateField extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Opens the date picker (starting from the current value) and stores the result.
   Future<void> _pick(BuildContext context) async {
     final raw = formCtrl.values[field.name]?.toString() ?? '';
     final initial = DateTime.tryParse(raw) ?? DateTime.now();
@@ -1060,6 +1113,7 @@ class _DateField extends StatelessWidget {
   }
 }
 
+/// Tappable datetime field; stores the chosen date and time as `yyyy-MM-dd HH:mm:00`.
 class _DateTimeField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -1073,6 +1127,9 @@ class _DateTimeField extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Opens the date picker followed by the time picker and stores the combined value.
+  ///
+  /// Cancelling either step leaves the value unchanged.
   Future<void> _pick(BuildContext context) async {
     final raw = formCtrl.values[field.name]?.toString() ?? '';
     final initial =
@@ -1227,11 +1284,16 @@ Widget _wsPicker(BuildContext context, Widget? child) {
   );
 }
 
+/// Dropdown for `many2one` fields, listing the preloaded records of the related model.
+///
+/// The value is stored as `[id, name]`, or null when cleared.
 class _Many2oneField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
   final WorksheetFormController formCtrl;
+  /// Selectable records of the related model.
   final List<RelationOption> options;
+  /// Whether the options are still loading (a placeholder is shown instead).
   final bool loading;
   final VoidCallback onChanged;
 
@@ -1267,9 +1329,10 @@ class _Many2oneField extends StatelessWidget {
             fontSize: 14,
             color: isDark ? Colors.white : Colors.black87,
           ),
-          icon: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: isDark ? Colors.white38 : Colors.black38,
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowDown01,
+            size: 18,
+            color: isDark ? Colors.grey[400]! : Colors.grey[600]!,
           ),
           items: [
             const DropdownMenuItem<int>(value: null, child: Text('— Select —')),
@@ -1292,11 +1355,14 @@ class _Many2oneField extends StatelessWidget {
   }
 }
 
+/// Multi-select for `many2many` fields: selected records as removable chips above a checklist of all options.
 class _Many2manyField extends StatefulWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
   final WorksheetFormController formCtrl;
+  /// Selectable records of the related model.
   final List<RelationOption> options;
+  /// Whether the options are still loading (a placeholder is shown instead).
   final bool loading;
   final VoidCallback onChanged;
 
@@ -1313,7 +1379,9 @@ class _Many2manyField extends StatefulWidget {
   State<_Many2manyField> createState() => _Many2manyFieldState();
 }
 
+/// State for [_Many2manyField].
 class _Many2manyFieldState extends State<_Many2manyField> {
+  /// Ids of the currently selected records, parsed from the stored `[id, name]` list.
   Set<int> get _selected {
     final v = widget.formCtrl.values[widget.field.name];
     if (v is! List) return {};
@@ -1323,6 +1391,7 @@ class _Many2manyFieldState extends State<_Many2manyField> {
         .toSet();
   }
 
+  /// Adds or removes [opt] from the selection and stores the new list (in option order).
   void _toggle(RelationOption opt) {
     final sel = Set<int>.from(_selected);
     sel.contains(opt.id) ? sel.remove(opt.id) : sel.add(opt.id);
@@ -1335,6 +1404,7 @@ class _Many2manyFieldState extends State<_Many2manyField> {
     setState(() {});
   }
 
+  /// Builds the selected-record chips (if any) above the scrollable checklist.
   @override
   Widget build(BuildContext context) {
     if (widget.loading) return _RelationLoader(isDark: widget.isDark);
@@ -1381,6 +1451,7 @@ class _Many2manyFieldState extends State<_Many2manyField> {
     );
   }
 
+  /// Builds a removable chip for the selected record [o].
   Widget _chip(RelationOption o) {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
@@ -1413,6 +1484,7 @@ class _Many2manyFieldState extends State<_Many2manyField> {
     );
   }
 
+  /// Builds one checklist row for [o]; [isSel] tells whether it is selected.
   Widget _optionTile(RelationOption o, bool isSel) {
     return InkWell(
       onTap: () => _toggle(o),
@@ -1447,6 +1519,10 @@ class _Many2manyFieldState extends State<_Many2manyField> {
   }
 }
 
+/// Signature input for binary fields: draw on a pad or upload an image.
+///
+/// The value is stored as base64 PNG data; an already saved signature is shown as a
+/// preview with a "Re-sign" overlay.
 class _SignatureField extends StatefulWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -1464,15 +1540,22 @@ class _SignatureField extends StatefulWidget {
   State<_SignatureField> createState() => _SignatureFieldState();
 }
 
+/// State for [_SignatureField]; holds the strokes drawn since the pad was last cleared.
 class _SignatureFieldState extends State<_SignatureField> {
+  /// The strokes drawn so far, each a list of touch points.
   final List<List<Offset>> _strokes = [];
+  /// Key of the drawing canvas, used to measure its size when rendering the image.
   final _canvasKey = GlobalKey();
 
+  /// The canvas size as laid out, or 300x160 before it is measured.
   Size get _canvasSize {
     final box = _canvasKey.currentContext?.findRenderObject() as RenderBox?;
     return box?.size ?? const Size(300, 160);
   }
 
+  /// Renders the strokes (smoothed with quadratic curves) to a PNG and stores it as base64.
+  ///
+  /// Called at the end of every stroke so the form always holds the latest drawing.
   Future<void> _saveDrawing() async {
     final sz = _canvasSize;
     final recorder = ui.PictureRecorder();
@@ -1515,6 +1598,7 @@ class _SignatureFieldState extends State<_SignatureField> {
     widget.onChanged();
   }
 
+  /// Lets the user pick an image from the gallery and stores it, base64 encoded, as the signature.
   Future<void> _pickImage() async {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
@@ -1527,12 +1611,15 @@ class _SignatureFieldState extends State<_SignatureField> {
     widget.onChanged();
   }
 
+  /// Clears the drawn strokes and removes any stored signature value.
   void _clearDrawing() {
     setState(() => _strokes.clear());
     widget.formCtrl.set(widget.field.name, null);
     widget.onChanged();
   }
 
+  /// Shows the saved signature preview when there is one and nothing new has been drawn,
+  /// otherwise the drawing pad, followed by the Upload and Clear buttons.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
@@ -1541,13 +1628,13 @@ class _SignatureFieldState extends State<_SignatureField> {
     final val = widget.formCtrl.values[widget.field.name];
     final hasSaved = val != null && val.toString().isNotEmpty;
 
-    /// Show saved preview when no new strokes have been drawn yet
+    // Show saved preview when no new strokes have been drawn yet
     final showPreview = hasSaved && _strokes.isEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        /// ── Saved signature preview ───────────────────────────────────
+        // ── Saved signature preview ───────────────────────────────────
         if (showPreview) ...[
           Stack(
             children: [
@@ -1576,7 +1663,7 @@ class _SignatureFieldState extends State<_SignatureField> {
                 ),
               ),
 
-              /// "Re-sign" badge overlay
+              // "Re-sign" badge overlay
               Positioned(
                 top: 8,
                 right: 8,
@@ -1620,7 +1707,7 @@ class _SignatureFieldState extends State<_SignatureField> {
             ],
           ),
         ] else ...[
-          /// ── Drawing canvas ──────────────────────────────────────────
+          // ── Drawing canvas ──────────────────────────────────────────
           RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             gestures: {
@@ -1671,7 +1758,7 @@ class _SignatureFieldState extends State<_SignatureField> {
         ],
         const SizedBox(height: 10),
 
-        /// ── Action buttons row ────────────────────────────────────────
+        // ── Action buttons row ────────────────────────────────────────
         Row(
           children: [
             // Upload
@@ -1688,7 +1775,7 @@ class _SignatureFieldState extends State<_SignatureField> {
             ),
             const SizedBox(width: 8),
 
-            /// Clear — clears drawing strokes or saved data
+            // Clear — clears drawing strokes or saved data
             Expanded(
               child: _SigButton(
                 icon: Icons.close_rounded,
@@ -1705,6 +1792,7 @@ class _SignatureFieldState extends State<_SignatureField> {
   }
 }
 
+/// Small tinted button used under the signature pad; looks dimmed and does nothing when [onTap] is null.
 class _SigButton extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -1752,6 +1840,7 @@ class _SigButton extends StatelessWidget {
   }
 }
 
+/// Image upload input for binary fields: preview, change from the gallery and delete.
 class _BinaryField extends StatelessWidget {
   final bool isDark;
   final WorksheetFieldMeta field;
@@ -1765,6 +1854,7 @@ class _BinaryField extends StatelessWidget {
     required this.onChanged,
   });
 
+  /// Picks an image from the gallery and stores it, base64 encoded.
   Future<void> _pick(BuildContext context) async {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
@@ -1777,6 +1867,7 @@ class _BinaryField extends StatelessWidget {
     onChanged();
   }
 
+  /// Builds the optional image preview and the upload/change and delete controls.
   @override
   Widget build(BuildContext context) {
     final val = formCtrl.values[field.name];
@@ -1867,6 +1958,7 @@ class _BinaryField extends StatelessWidget {
   }
 }
 
+/// Placeholder shown in place of a relational field while its options load.
 class _RelationLoader extends StatelessWidget {
   final bool isDark;
   const _RelationLoader({required this.isDark});
@@ -1881,10 +1973,7 @@ class _RelationLoader extends StatelessWidget {
           const SizedBox(
             width: 16,
             height: 16,
-            child: CircularProgressIndicator(
-              color: primaryColor,
-              strokeWidth: 2,
-            ),
+            child: MoboLoader(color: primaryColor),
           ),
           const SizedBox(width: 10),
           Text(
@@ -1900,6 +1989,7 @@ class _RelationLoader extends StatelessWidget {
   }
 }
 
+/// Centered loader with a [message] for the current loading step.
 class _LoadingPhase extends StatelessWidget {
   final bool isDark;
   final String message;
@@ -1912,10 +2002,7 @@ class _LoadingPhase extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const CircularProgressIndicator(
-            color: primaryColor,
-            strokeWidth: 2.5,
-          ),
+          const MoboLoader(color: primaryColor),
           const SizedBox(height: 16),
           Text(
             message,
@@ -1930,6 +2017,7 @@ class _LoadingPhase extends StatelessWidget {
   }
 }
 
+/// Centered error [message] with a Retry button that calls [onRetry].
 class _ErrorState extends StatelessWidget {
   final bool isDark;
   final String message;

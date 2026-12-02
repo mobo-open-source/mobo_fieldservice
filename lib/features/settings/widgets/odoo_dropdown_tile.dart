@@ -1,17 +1,42 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+/// Settings row with an icon, title and subtitle whose trailing control is a
+/// dropdown of Odoo-provided options.
+///
+/// Can alternatively show a loader while options load, or the current value as
+/// plain text when [readOnly]. Options are maps; [displayKey] and [valueKey]
+/// select which entries give the label and the value.
 class OdooDropdownTile extends StatelessWidget {
+  /// Primary label (single line, ellipsized).
   final String title;
+  /// Explanatory text under the title.
   final String subtitle;
+  /// Leading HugeIcons icon data.
   final List<List<dynamic>> icon;
+  /// Value of the currently selected option, or null when nothing is selected.
   final String? selectedValue;
+  /// Available options as maps containing at least [valueKey] and [displayKey].
   final List<Map<String, dynamic>> options;
+  /// Whether options are still being fetched; a loader replaces the dropdown while
+  /// [options] is empty.
   final bool isLoading;
-  final Function(String?) onChanged;
+
+  /// Called with the newly picked value. Not needed (and never called) when
+  /// [readOnly].
+  final Function(String?)? onChanged;
+  /// Key in each option map whose value is shown as the label.
   final String displayKey;
+  /// Key in each option map whose value identifies the option.
   final String valueKey;
+  /// When the options were last refreshed; shown as a relative "Last updated" line
+  /// when non-null.
   final DateTime? lastUpdated;
+
+  /// Shows the current value as plain text -- no dropdown arrow, nothing to
+  /// tap -- for settings that are managed in Odoo and only viewed here.
+  final bool readOnly;
 
   const OdooDropdownTile({
     super.key,
@@ -21,12 +46,18 @@ class OdooDropdownTile extends StatelessWidget {
     required this.selectedValue,
     required this.options,
     required this.isLoading,
-    required this.onChanged,
+    this.onChanged,
     required this.displayKey,
     required this.valueKey,
     this.lastUpdated,
-  });
+    this.readOnly = false,
+  }) : assert(
+         readOnly || onChanged != null,
+         'An editable OdooDropdownTile needs onChanged',
+       );
 
+  /// Formats [dt] as a relative time ("Just now", "N min ago", "N hr ago") and
+  /// as `yyyy-MM-dd` after a day; returns an empty string for null.
   String _formatLastUpdated(DateTime? dt) {
     if (dt == null) return '';
     final now = DateTime.now();
@@ -37,11 +68,26 @@ class OdooDropdownTile extends StatelessWidget {
     return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
   }
 
+  /// The label of the current value: its option's [displayKey] text, or the
+  /// raw value when it isn't (or isn't yet) in [options].
+  String get _currentLabel {
+    for (final option in options) {
+      if (option[valueKey] == selectedValue) {
+        return (option[displayKey] ?? option[valueKey] ?? '').toString();
+      }
+    }
+    return selectedValue ?? '';
+  }
+
+  /// Builds the tile, choosing between loader, read-only text and the dropdown.
+  ///
+  /// If [selectedValue] is not in [options] it is prepended as an extra entry so
+  /// the dropdown can still display it.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    /// Ensure the currently selected value exists in the options list
+    // Ensure the currently selected value exists in the options list
     final bool hasCurrent = options.any(
       (option) => option[valueKey] == selectedValue,
     );
@@ -104,7 +150,24 @@ class OdooDropdownTile extends StatelessWidget {
                 child: SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: MoboLoader(),
+                ),
+              ),
+            )
+          : readOnly
+          ? ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * .4,
+              ),
+              child: Text(
+                _currentLabel,
+                textAlign: TextAlign.right,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : Colors.black87,
                 ),
               ),
             )

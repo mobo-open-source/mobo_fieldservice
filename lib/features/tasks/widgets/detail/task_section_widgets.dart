@@ -6,11 +6,16 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 /// a plain icon in a grey rounded box (no Lottie) so all three tabs read as
 /// one consistent pattern and stay the same size when switching between them.
 class TaskEmptyCard extends StatelessWidget {
+  /// Fixed card height, so tabs keep the same size when switching between them.
   static const double height = 200;
 
+  /// HugeIcons icon data drawn at the top of the card.
   final List<List<dynamic>> icon;
+  /// Main message of the empty state.
   final String title;
+  /// Optional secondary line shown under [title].
   final String? subtitle;
+  /// Whether the dark theme colours are used.
   final bool isDark;
 
   const TaskEmptyCard({
@@ -74,10 +79,15 @@ class TaskEmptyCard extends StatelessWidget {
 /// the top-right corner once at least one item exists — the list itself is
 /// the primary content at that point, not the add action.
 class TaskAddHeader extends StatelessWidget {
+  /// Section title shown at the start of the header.
   final String title;
+  /// Number of items in the section; zero switches to the full-width add button.
   final int itemCount;
+  /// Label of the full-width add button shown when the section is empty.
   final String addLabel;
+  /// Called when the add button (or compact "Add" pill) is tapped.
   final VoidCallback onAdd;
+  /// Whether the dark theme colours are used.
   final bool isDark;
   /// False hides the add affordance entirely (both the empty-state button
   /// and the non-empty "Add" link), leaving just the title -- for sections
@@ -96,6 +106,8 @@ class TaskAddHeader extends StatelessWidget {
   });
 
   @override
+  /// Builds the header: title only when [showAddButton] is false, a full-width add
+  /// button when empty, otherwise the title with its count and a compact "Add" pill.
   Widget build(BuildContext context) {
     final isEmpty = itemCount == 0;
 
@@ -116,7 +128,7 @@ class TaskAddHeader extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
       child: isEmpty
           ? SizedBox(
               width: double.infinity,
@@ -159,7 +171,7 @@ class TaskAddHeader extends StatelessWidget {
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: onAdd,
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: const Icon(Icons.add, size: 20),
                   label: const Text('Add'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: primaryColor,
@@ -168,11 +180,11 @@ class TaskAddHeader extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    minimumSize: Size.zero,
+                        const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    minimumSize: const Size(0, 42),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600),
+                        fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],

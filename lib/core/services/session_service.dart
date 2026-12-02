@@ -6,30 +6,46 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/appsession.dart';
 import '../utils/server_url_utils.dart';
-import 'dropdown_cache_service.dart';
 import 'odoo_session_manager.dart';
 import 'secure_storage_service.dart';
 
+/// App-wide holder of the active Odoo session and the locally stored accounts used by the account switcher.
+///
+/// Notifies listeners whenever the session or account list changes. Passwords are
+/// kept in secure storage, never in the stored account records.
 class SessionService extends ChangeNotifier {
+  /// Shared singleton instance.
   static final SessionService instance = SessionService._internal();
+  /// Returns the shared [instance].
   factory SessionService() => instance;
   SessionService._internal();
 
+  /// Session of the account currently in use, or null when signed out.
   AppSessionData? _currentSession;
+  /// Whether [initialize] has completed.
   bool _isInitialized = false;
+  /// Saved accounts, as maps persisted in shared preferences (most recently added first).
   List<Map<String, dynamic>> _storedAccounts = [];
 
+  /// The session of the active account, or null when signed out.
   AppSessionData? get currentSession => _currentSession;
+  /// Whether [initialize] has already run.
   bool get isInitialized => _isInitialized;
+  /// Whether there is an active session.
   bool get hasValidSession => _currentSession != null;
+  /// The saved accounts shown in the account switcher.
   List<Map<String, dynamic>> get storedAccounts => _storedAccounts;
 
+  /// Loads the persisted session and accounts once and wires up the session callbacks.
+  ///
+  /// Also migrates legacy plain-text passwords to secure storage and makes sure the
+  /// current account is present in the stored list. Safe to call repeatedly.
   Future<void> initialize() async {
     if (_isInitialized) {
       return;
     }
 
-    /// Set up session callbacks
+    // Set up session callbacks
     OdooSessionManager.setSessionCallbacks(
       onSessionUpdated: (sessionModel) {
         updateSession(sessionModel);
@@ -39,16 +55,16 @@ class SessionService extends ChangeNotifier {
       },
     );
 
-    /// Load current session
+    // Load current session
     _currentSession = await OdooSessionManager.getCurrentSession();
 
-    /// Load stored accounts
+    // Load stored accounts
     await _loadStoredAccounts();
 
-    /// Migrate passwords from SharedPreferences to secure storage
+    // Migrate passwords from SharedPreferences to secure storage
     await _migratePasswordsToSecureStorage();
 
-    /// Auto-store current session if not already stored
+    // Auto-store current session if not already stored
     if (_currentSession != null) {
       await _autoStoreCurrentSession();
     }
@@ -57,37 +73,40 @@ class SessionService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces the active session with [newSession] and notifies listeners.
   void updateSession(AppSessionData newSession) {
     _currentSession = newSession;
     notifyListeners();
   }
 
+  /// Drops the in-memory active session and notifies listeners.
   void clearSession() {
     _currentSession = null;
     notifyListeners();
   }
 
+  /// Signs out: ends the backend session, then removes all stored accounts and saved passwords.
+  ///
+  /// Errors are swallowed so logout always completes from the caller's point of view.
   Future<void> logout() async {
     try {
-      /// Clear the session on the backend
+      // Clear the session on the backend
       await OdooSessionManager.logout();
 
-      /// Wipe all offline dropdown caches for this account
-      await DropdownCacheService.instance.invalidateAll();
-
-      /// Clear stored accounts for privacy
+      // Clear stored accounts for privacy
       await _clearStoredAccountsData();
 
-      /// Clear password caches
+      // Clear password caches
       await _clearPasswordCaches();
 
-      /// Clear session service state
+      // Clear session service state
       clearSession();
     } catch (e, stackTrace) {}
   }
 
-  /// Account management methods
+  // Account management methods
 
+  /// Reads the saved accounts from shared preferences, skipping unreadable entries and merging duplicates.
   Future<void> _loadStoredAccounts() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -107,7 +126,27 @@ class SessionService extends ChangeNotifier {
           .cast<Map<String, dynamic>>()
           .toList();
 
-      /// Clean up any duplicate accounts
+      // Put each account's session id back from secure storage. An id still
+      // inside the JSON comes from an older version: it is kept in memory and
+      // the save below moves it to secure storage.
+      var hasLegacySessionIds = false;
+      for (final account in _storedAccounts) {
+        final legacy = account['sessionId']?.toString() ?? '';
+        if (legacy.isNotEmpty) {
+          hasLegacySessionIds = true;
+          continue;
+        }
+        try {
+          final saved = await SecureStorageService.instance
+              .readAccountSessionId(account);
+          if (saved != null && saved.isNotEmpty) account['sessionId'] = saved;
+        } catch (_) {
+          // Unreadable: the account still switches, by password instead.
+        }
+      }
+      if (hasLegacySessionIds) await _saveStoredAccountsWithRetry();
+
+      // Clean up any duplicate accounts
       await _cleanupDuplicateAccounts();
 
       notifyListeners();
@@ -116,10 +155,11 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Saves the current session as a stored account (with no password) if it is not already in the list.
   Future<void> _autoStoreCurrentSession() async {
     if (_currentSession == null) return;
 
-    /// Check if current session is already stored
+    // Check if current session is already stored
     final currentExists = _storedAccounts.any(
       (account) =>
           account['userId'] == _currentSession!.userId.toString() &&
@@ -130,21 +170,25 @@ class SessionService extends ChangeNotifier {
     if (!currentExists) {
       await storeAccount(_currentSession!, '');
 
-      /// Store with empty password initially
+      // Store with empty password initially
     }
   }
 
+  /// Merges stored accounts that refer to the same user, server and database.
+  ///
+  /// Server URLs are normalized before comparing. When duplicates differ, the one
+  /// with a saved password wins. Persists the list only if something was removed.
   Future<void> _cleanupDuplicateAccounts() async {
     final uniqueAccounts = <String, Map<String, dynamic>>{};
 
     for (final account in _storedAccounts) {
       final userId = account['userId']?.toString() ?? '';
 
-      /// Normalized here (not just trusted as-stored) so any account
-      /// persisted before this normalization existed -- or by a path that
-      /// still somehow slipped through un-normalized -- still merges
-      /// correctly with its other rows instead of permanently being
-      /// treated as a distinct account.
+      // Normalized here (not just trusted as-stored) so any account
+      // persisted before this normalization existed -- or by a path that
+      // still somehow slipped through un-normalized -- still merges
+      // correctly with its other rows instead of permanently being
+      // treated as a distinct account.
       final serverUrl = normalizeServerUrl(
         account['serverUrl']?.toString() ?? '',
       );
@@ -179,6 +223,12 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Adds or updates the stored account for [session], keeping [password] in secure storage.
+  ///
+  /// Fetches the user's display name and photo with a client dedicated to this
+  /// session so another signed-in account is never read by mistake. When
+  /// [markAsCurrent] is true the other accounts are flagged as not current.
+  /// Rethrows unexpected errors.
   Future<void> storeAccount(
     AppSessionData session,
     String password, {
@@ -188,19 +238,19 @@ class SessionService extends ChangeNotifier {
       String? imageBase64;
       String userDisplayName = session.userLogin;
 
-      /// Try to fetch user details including image
+      // Try to fetch user details including image
       try {
-        /// A completely isolated client scoped to THIS session -- never
-        /// `OdooSessionManager.getClient()`'s shared/global client, which
-        /// can be authenticated as a *different* account right after an
-        /// "Add Account"/"Switch Account" flow (its `_lastAuthTime`/
-        /// `_client` aren't necessarily updated in lockstep with
-        /// `_cachedSession`). Using the shared client here risked reading
-        /// this call's `[session.userId]` under the wrong identity and
-        /// caching the WRONG account's photo into `imageBase64` below —
-        /// permanently, since it's what every future switch-account list
-        /// render reads first. Mirrors the pattern already used by
-        /// `OdooSessionManager.checkUserAccess`.
+        // A completely isolated client scoped to THIS session -- never
+        // `OdooSessionManager.getClient()`'s shared/global client, which
+        // can be authenticated as a *different* account right after an
+        // "Add Account"/"Switch Account" flow (its `_lastAuthTime`/
+        // `_client` aren't necessarily updated in lockstep with
+        // `_cachedSession`). Using the shared client here risked reading
+        // this call's `[session.userId]` under the wrong identity and
+        // caching the WRONG account's photo into `imageBase64` below —
+        // permanently, since it's what every future switch-account list
+        // render reads first. Mirrors the pattern already used by
+        // `OdooSessionManager.checkUserAccess`.
         final client = OdooClient(
           session.serverUrl,
           sessionId: session.odooSession,
@@ -216,7 +266,7 @@ class SessionService extends ChangeNotifier {
             ],
             'kwargs': {},
 
-            /// Add missing 'kwargs': {} here
+            // Add missing 'kwargs': {} here
           }),
         );
 
@@ -233,17 +283,17 @@ class SessionService extends ChangeNotifier {
         }
       } catch (e) {}
 
-      /// Both `url` and `serverUrl` are set from the SAME normalized string
-      /// so this record can never disagree with itself, and so it lines
-      /// up byte-for-byte with `_cleanupDuplicateAccounts()`'s dedup key
-      /// and `_isCurrentAccount()`'s live comparison in
-      /// `switch_account_widget.dart` -- see `normalizeServerUrl`'s own
-      /// doc comment for why that alignment matters (the same account,
-      /// added or logged into via different screens, could otherwise be
-      /// stored as two different-looking rows).
+      // Both `url` and `serverUrl` are set from the SAME normalized string
+      // so this record can never disagree with itself, and so it lines
+      // up byte-for-byte with `_cleanupDuplicateAccounts()`'s dedup key
+      // and `_isCurrentAccount()`'s live comparison in
+      // `switch_account_widget.dart` -- see `normalizeServerUrl`'s own
+      // doc comment for why that alignment matters (the same account,
+      // added or logged into via different screens, could otherwise be
+      // stored as two different-looking rows).
       final normalizedUrl = normalizeServerUrl(session.serverUrl);
 
-      /// Create account data (WITHOUT password - stored securely)
+      // Create account data (WITHOUT password - stored securely)
       final accountData = {
         'id': session.userId.toString(),
         'name': userDisplayName,
@@ -255,26 +305,26 @@ class SessionService extends ChangeNotifier {
         'lastLogin': DateTime.now().toIso8601String(),
         'imageBase64': imageBase64?.isNotEmpty == true ? imageBase64 : null,
 
-        /// Keep compatibility fields
+        // Keep compatibility fields
         'userId': session.userId.toString(),
         'userName': userDisplayName,
         'serverUrl': normalizedUrl,
 
-        /// DON'T store password here - use secure storage
+        // DON'T store password here - use secure storage
         'sessionId': session.sessionId,
       };
 
-      /// Mark all other accounts as not current only if this account is being marked as current
+      // Mark all other accounts as not current only if this account is being marked as current
       if (markAsCurrent) {
         for (var account in _storedAccounts) {
           account['isCurrent'] = false;
         }
       }
 
-      /// Check if account already exists -- same fields (userId + server +
-      /// database) and same normalization as `_cleanupDuplicateAccounts`'s
-      /// key, so the two can never disagree about what counts as "the
-      /// same account".
+      // Check if account already exists -- same fields (userId + server +
+      // database) and same normalization as `_cleanupDuplicateAccounts`'s
+      // key, so the two can never disagree about what counts as "the
+      // same account".
       final existingIndex = _storedAccounts.indexWhere(
         (account) =>
             account['userId']?.toString() == accountData['userId'] &&
@@ -289,15 +339,15 @@ class SessionService extends ChangeNotifier {
         _storedAccounts.insert(0, accountData);
       }
 
-      /// Catches any duplicate this call just created or exposed (e.g. a
-      /// pre-existing un-normalized row that the upsert above didn't
-      /// match) immediately, rather than leaving it until the next full
-      /// app restart -- `_cleanupDuplicateAccounts()` previously only ran
-      /// once, in `initialize()`.
+      // Catches any duplicate this call just created or exposed (e.g. a
+      // pre-existing un-normalized row that the upsert above didn't
+      // match) immediately, rather than leaving it until the next full
+      // app restart -- `_cleanupDuplicateAccounts()` previously only ran
+      // once, in `initialize()`.
       await _cleanupDuplicateAccounts();
       await _saveStoredAccountsWithRetry();
 
-      /// Store password with multiple patterns
+      // Store password with multiple patterns
       if (password.isNotEmpty) {
         await _storePasswordWithMultiplePatterns(session, password);
       }
@@ -308,6 +358,7 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Saves [password] in secure storage under both the user-id and login based keys used for later lookup.
   Future<void> _storePasswordWithMultiplePatterns(
     AppSessionData session,
     String password,
@@ -317,7 +368,7 @@ class SessionService extends ChangeNotifier {
     try {
       final secureStorage = SecureStorageService.instance;
 
-      /// Store password with multiple patterns for reliable retrieval
+      // Store password with multiple patterns for reliable retrieval
       await secureStorage.storePassword(
         'password_${session.userId}_${session.database}',
         password,
@@ -329,6 +380,7 @@ class SessionService extends ChangeNotifier {
     } catch (e) {}
   }
 
+  /// Looks up the saved password for [accountData] by its user id, then by its login. Returns null when none is stored.
   Future<String?> retrievePasswordWithMultiplePatterns(
     Map<String, dynamic> accountData,
   ) async {
@@ -338,13 +390,13 @@ class SessionService extends ChangeNotifier {
       final username = accountData['username'] ?? accountData['email'];
       final database = accountData['database'];
 
-      /// Try multiple password patterns in secure storage
+      // Try multiple password patterns in secure storage
       List<String> passwordKeys = [
         'password_${userId}_$database',
         'password_${username}_$database',
       ];
 
-      /// Try each password key pattern
+      // Try each password key pattern
       for (String key in passwordKeys) {
         final password = await secureStorage.getPassword(key);
         if (password != null && password.isNotEmpty) {
@@ -358,22 +410,34 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Persists [_storedAccounts] to shared preferences, retrying up to three times with a growing delay.
   Future<void> _saveStoredAccountsWithRetry() async {
     int maxRetries = 3;
     for (int attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         final prefs = await SharedPreferences.getInstance();
 
-        /// JSON encode accounts
-        final updatedAccountsJson = _storedAccounts
-            .map((account) => jsonEncode(account))
-            .toList();
+        // Each account's session id goes to secure storage; the JSON kept
+        // in shared preferences carries everything else.
+        final updatedAccountsJson = <String>[];
+        for (final account in _storedAccounts) {
+          final sessionId = account['sessionId']?.toString() ?? '';
+          if (sessionId.isNotEmpty) {
+            await SecureStorageService.instance.writeAccountSessionId(
+              account,
+              sessionId,
+            );
+          }
+          updatedAccountsJson.add(
+            jsonEncode(Map<String, dynamic>.from(account)..remove('sessionId')),
+          );
+        }
 
         await prefs.setStringList('stored_accounts', updatedAccountsJson);
 
         return;
 
-        /// Success
+        // Success
       } catch (e) {
         if (attempt == maxRetries) {
         } else {
@@ -383,6 +447,7 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Removes the stored account at [accountIndex] and its saved password. Out-of-range indexes are ignored.
   Future<void> removeStoredAccount(int accountIndex) async {
     if (accountIndex < 0 || accountIndex >= _storedAccounts.length) {
       return;
@@ -392,16 +457,18 @@ class SessionService extends ChangeNotifier {
 
     _storedAccounts.removeAt(accountIndex);
     await _saveStoredAccountsWithRetry();
+    await SecureStorageService.instance.deleteAccountSessionId(accountData);
 
-    /// Drop the account's saved password too. Leaving it behind orphans a
-    /// credential in the keychain that nothing can reach any more, and a
-    /// later account with the same id/login on the same database would
-    /// silently inherit it.
+    // Drop the account's saved password too. Leaving it behind orphans a
+    // credential in the keychain that nothing can reach any more, and a
+    // later account with the same id/login on the same database would
+    // silently inherit it.
     await _deleteStoredPasswordFor(accountData);
 
     notifyListeners();
   }
 
+  /// Deletes the saved password keys (user-id and login based) belonging to [accountData], ignoring failures.
   Future<void> _deleteStoredPasswordFor(
     Map<String, dynamic> accountData,
   ) async {
@@ -411,7 +478,7 @@ class SessionService extends ChangeNotifier {
       final username = accountData['username'] ?? accountData['email'];
       final database = accountData['database'];
 
-      /// Mirrors the write patterns in _storePasswordWithMultiplePatterns.
+      // Mirrors the write patterns in _storePasswordWithMultiplePatterns.
       for (final key in <String?>[
         userId == null ? null : 'password_${userId}_$database',
         username == null ? null : 'password_${username}_$database',
@@ -420,19 +487,22 @@ class SessionService extends ChangeNotifier {
         await secureStorage.deletePassword(key);
       }
     } catch (e) {
-      /// Best effort: the account is already gone from the list either way.
+      // Best effort: the account is already gone from the list either way.
     }
   }
 
+  /// Makes [newSession] the active session in both this service and [OdooSessionManager].
+  ///
+  /// Returns false if the update fails.
   Future<bool> updateSessionDirectly(AppSessionData newSession) async {
     try {
-      /// Update the current session
+      // Update the current session
       _currentSession = newSession;
 
-      /// Update OdooSessionManager
+      // Update OdooSessionManager
       await OdooSessionManager.updateSession(newSession);
 
-      /// Notify listeners
+      // Notify listeners
       notifyListeners();
 
       return true;
@@ -441,6 +511,7 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Switches the active account to [newSession]; returns false if the switch fails.
   Future<bool> switchToAccount(AppSessionData newSession) async {
     return await updateSessionDirectly(newSession);
   }
@@ -455,6 +526,7 @@ class SessionService extends ChangeNotifier {
     }
   }
 
+  /// Removes all stored accounts from shared preferences and memory.
   Future<void> _clearStoredAccountsData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -463,9 +535,10 @@ class SessionService extends ChangeNotifier {
     } catch (e) {}
   }
 
+  /// Clears every password from secure storage.
   Future<void> _clearPasswordCaches() async {
     try {
-      /// Clear all passwords from secure storage
+      // Clear all passwords from secure storage
       await SecureStorageService.instance.clearAll();
     } catch (e) {}
   }
@@ -475,7 +548,7 @@ class SessionService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      /// Check if migration already done
+      // Check if migration already done
       if (prefs.getBool('passwords_migrated') == true) {
         return;
       }
@@ -483,7 +556,7 @@ class SessionService extends ChangeNotifier {
       final secureStorage = SecureStorageService.instance;
       int migratedCount = 0;
 
-      /// Migrate all password keys from SharedPreferences
+      // Migrate all password keys from SharedPreferences
       final allKeys = prefs.getKeys();
       for (final key in allKeys) {
         if (key.startsWith('password_')) {
@@ -496,7 +569,7 @@ class SessionService extends ChangeNotifier {
         }
       }
 
-      /// Mark migration as complete
+      // Mark migration as complete
       await prefs.setBool('passwords_migrated', true);
     } catch (e) {}
   }

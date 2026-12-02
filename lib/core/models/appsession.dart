@@ -8,14 +8,23 @@ import '../utils/server_url_utils.dart';
 
 /// Extended session model with app-specific metadata
 class AppSessionData {
+  /// The underlying `odoo_rpc` session (session id, user and company ids, server version).
   final OdooSession odooSession;
+  /// Account password, kept so the session can be re-authenticated when it expires.
   final String password;
+  /// Normalized base URL of the Odoo server.
   final String serverUrl;
+  /// Name of the Odoo database the user signed in to.
   final String database;
+  /// When the session should be treated as expired, or null when unknown.
   final DateTime? expiresAt;
+  /// Company chosen in the company switcher, or null to use the session's default.
   final int? selectedCompanyId;
+  /// Ids of the companies the user has selected as active (`allowed_company_ids`).
   final List<int> allowedCompanyIds;
+  /// Whether the user belongs to the stock (inventory) group.
   final bool isStockUser;
+  /// Odoo server version string, used to pick version-specific RPC shapes.
   final String? version;
 
   const AppSessionData({
@@ -30,14 +39,20 @@ class AppSessionData {
     this.version
   });
 
+  /// Whether [expiresAt] is set and already in the past.
   bool get isExpired =>
       expiresAt != null ? DateTime.now().isAfter(expiresAt!) : false;
 
+  /// Login name of the signed-in user.
   String get userLogin => odooSession.userLogin;
+  /// Odoo `res.users` id of the signed-in user.
   int get userId => odooSession.userId;
+  /// Odoo session id (cookie value).
   String get sessionId => odooSession.id;
+  /// The active company: [selectedCompanyId] when set, otherwise the session's company.
   int get companyId => selectedCompanyId ?? odooSession.companyId;
 
+  /// Returns a copy with the given fields replaced; omitted fields keep their current value.
   AppSessionData copyWith({
     OdooSession? odooSession,
     String? password,
@@ -62,19 +77,27 @@ class AppSessionData {
     );
   }
 
+  /// Persists the session so it survives an app restart.
+  ///
+  /// Public fields go to shared preferences; the session id and the password
+  /// go to secure storage (the password under both a login-based and a
+  /// user-id-based key).
   Future<void> saveToPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('sessionId', odooSession.id);
+    // The session id is a credential: secure storage only. Drops any copy
+    // an older version left in shared preferences.
+    await SecureStorageService.instance.writeSessionId(odooSession.id);
+    await prefs.remove('sessionId');
     await prefs.setString('userLogin', odooSession.userLogin);
     await prefs.setString('database', database);
     await prefs.setString('serverUrl', serverUrl);
     await prefs.setInt('userId', odooSession.userId);
     await prefs.setBool('isStockUser', isStockUser);
-    /// `version.toString()` on a null version persisted the literal string
-    /// "null", which every later read then tried to parse a major version
-    /// out of — landing on 0 and, downstream, on the wrong `has_group`
-    /// call shape for Odoo 18+. Store nothing rather than "null" so an
-    /// unknown version stays recognisably unknown.
+    // `version.toString()` on a null version persisted the literal string
+    // "null", which every later read then tried to parse a major version
+    // out of — landing on 0 and, downstream, on the wrong `has_group`
+    // call shape for Odoo 18+. Store nothing rather than "null" so an
+    // unknown version stays recognisably unknown.
     if (version != null && version!.isNotEmpty && version != 'null') {
       await prefs.setString('version', version!);
     } else {
@@ -101,7 +124,7 @@ class AppSessionData {
     );
     await prefs.setBool('isLoggedIn', true);
 
-    /// Store password in secure storage
+    // Store password in secure storage
     await SecureStorageService.instance.storePassword(
       'session_password_username_${odooSession.userLogin}',
       password,
@@ -112,6 +135,11 @@ class AppSessionData {
     );
   }
 
+  /// Restores the saved session, or returns null when nobody is logged in or any required value
+  /// (including the stored password) is missing.
+  ///
+  /// Only the identifying fields are restored; the rest of the [OdooSession] is filled with
+  /// placeholders until the session is refreshed against the server.
   static Future<AppSessionData?> fromPrefs() async {
 
     try {
@@ -119,7 +147,14 @@ class AppSessionData {
       final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
       if (!isLoggedIn) return null;
 
-      final sessionId = prefs.getString('sessionId');
+      var sessionId = await SecureStorageService.instance.readSessionId();
+      // Older versions kept it in shared preferences: move it across once.
+      final legacySessionId = prefs.getString('sessionId');
+      if (legacySessionId != null && legacySessionId.isNotEmpty) {
+        sessionId ??= legacySessionId;
+        await SecureStorageService.instance.writeSessionId(sessionId);
+        await prefs.remove('sessionId');
+      }
       final userLogin = prefs.getString('userLogin');
       final database = prefs.getString('database');
       String? serverUrl = prefs.getString('serverUrl');
@@ -132,7 +167,7 @@ class AppSessionData {
 
       serverUrl = normalizeServerUrl(serverUrl!);
 
-      /// Load password from secure storage
+      // Load password from secure storage
       String? password = await SecureStorageService.instance.getPassword(
         'session_password_username_$userLogin',
       );

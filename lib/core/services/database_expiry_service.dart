@@ -9,6 +9,7 @@ import 'odoo_session_manager.dart';
 class DatabaseExpiredException implements Exception {
   const DatabaseExpiredException();
 
+  /// User-facing text shown when the database has expired.
   static const String message =
       'This database has expired. Please contact your administrator or '
       'Odoo to renew the subscription.';
@@ -17,6 +18,7 @@ class DatabaseExpiredException implements Exception {
   String toString() => message;
 }
 
+/// Detects whether the connected Odoo database's subscription has expired.
 class DatabaseExpiryService {
   const DatabaseExpiryService._();
 
@@ -56,6 +58,9 @@ class DatabaseExpiryService {
     return daysLeft.round() <= 0;
   }
 
+  /// Reads `database.expiration_date` from the server's system parameters.
+  ///
+  /// Returns null when it is unset or cannot be read (reading it is restricted on many servers).
   static Future<String?> _expirationDate() async {
     try {
       final value = await OdooSessionManager.safeCallKwWithoutCompany({
@@ -66,10 +71,10 @@ class DatabaseExpiryService {
       });
       if (value is String && value.isNotEmpty) return value;
     } catch (_) {
-      /// Reading this config parameter is admin-only on many installs --
-      /// that's fine, it just means this proactive check can't run for
-      /// everyone. The login-time rejection [looksLikeExpiryError] detects
-      /// still catches it once the database is truly expired.
+      // Reading this config parameter is admin-only on many installs --
+      // that's fine, it just means this proactive check can't run for
+      // everyone. The login-time rejection [looksLikeExpiryError] detects
+      // still catches it once the database is truly expired.
     }
     return null;
   }

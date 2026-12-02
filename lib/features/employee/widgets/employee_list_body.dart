@@ -12,8 +12,14 @@ import '../model/employee_model.dart';
 import '../pages/employee_detail_screen.dart';
 import '../provider/employee_provider.dart';
 import 'employee_card.dart';
+import '../../../core/services/odoo_session_manager.dart';
 import 'employee_shimmer.dart';
 
+/// Body of the employee list screen, driven by [AssigneeProvider].
+///
+/// Shows a shimmer while loading, an error widget with retry, an empty state
+/// (with a "clear filters" action when filtered), or the plain / grouped list
+/// with pull-to-refresh. Tapping a card opens the employee detail screen.
 class AssigneeListBody extends StatelessWidget {
   const AssigneeListBody({super.key});
 
@@ -25,10 +31,13 @@ class AssigneeListBody extends StatelessWidget {
     if (p.isLoading) return EmployeeShimmerList(isDark: isDark);
 
     if (p.error != null) {
-      return CommonErrorWidget(
+      return CommonErrorWidget.forError(
         title: 'Failed to Load Employees',
-        message: p.error.toString(),
-        onRetry: () => context.read<AssigneeProvider>().fetchAssignees(),
+        error: p.error!,
+        onRetry: () {
+            OdooSessionManager.recheckServer();
+            context.read<AssigneeProvider>().fetchAssignees();
+          },
       );
     }
 
@@ -40,7 +49,8 @@ class AssigneeListBody extends StatelessWidget {
         subtitle: hasFilter
             ? 'No employees match your current filter'
             : 'No employees available',
-        actionLabel: hasFilter ? 'Clear Filter' : 'Retry',
+        isFiltered: hasFilter,
+        actionLabel: 'Retry',
         onAction: hasFilter
             ? () => context.read<AssigneeProvider>().clearFilters()
             : () => context.read<AssigneeProvider>().fetchAssignees(),
@@ -83,22 +93,32 @@ class AssigneeListBody extends StatelessWidget {
   }
 }
 
+/// Collapsible grouped list of assignees, one expansion tile per group key.
+///
+/// Provides expand-all / collapse-all controls; groups start expanded.
 class _GroupedAssigneeList extends StatefulWidget {
   final Map<String, List<AssigneeModel>> grouped;
   final bool isDark;
 
-  const _GroupedAssigneeList({required this.grouped, required this.isDark});
+  const _GroupedAssigneeList({
+    required this.grouped,
+    required this.isDark,
+  });
 
   @override
   State<_GroupedAssigneeList> createState() => _GroupedAssigneeListState();
 }
 
+/// State for [_GroupedAssigneeList]; remembers which groups are expanded.
 class _GroupedAssigneeListState extends State<_GroupedAssigneeList> {
+  /// Expanded flag per group key; a missing key means expanded.
   final Map<String, bool> _expandedGroups = {};
 
+  /// Whether every group is currently expanded.
   bool get _allExpanded =>
       widget.grouped.keys.every((key) => _expandedGroups[key] ?? true);
 
+  /// Whether at least one group is currently expanded.
   bool get _anyExpanded =>
       widget.grouped.keys.any((key) => _expandedGroups[key] ?? true);
 

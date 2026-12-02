@@ -1,19 +1,19 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../../shared/widgets/toggles/mobo_checkbox.dart';
 import '../../../core/const/app_colors.dart';
 import '../../../core/services/session_service.dart';
 import '../providers/company_provider.dart';
-import '../../../shared/widgets/snackbars/custom_snackbar.dart';
-import '../../../core/const/keys/global_keys.dart';
 
 /// A comprehensive company selector widget with two modes:
 /// 1. Compact mode: Dropdown showing active company (for AppBar)
 /// 2. Expanded mode: Bottom sheet with multi-select for allowed companies
 class CompanySelectorWidget extends StatefulWidget {
+  /// Whether multi-company selection is requested. Currently not consulted: the opened selector always supports multi-select.
   final bool showMultiSelect;
+  /// Called after the user confirms a change to the active or allowed companies, so the host screen can reload its data.
   final VoidCallback? onCompanyChanged;
 
   const CompanySelectorWidget({
@@ -26,27 +26,33 @@ class CompanySelectorWidget extends StatefulWidget {
   State<CompanySelectorWidget> createState() => _CompanySelectorWidgetState();
 }
 
+/// State for [CompanySelectorWidget]; (re)loads the company list when the signed-in account changes or a load failed.
 class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
-  // Tracks which session (userId@serverUrl) we last initialised for.
-  // Null = not yet initialised. On account switch the tuple changes, so the
-  // widget detects it and re-runs `CompanyProvider.initialize()` against the
-  // new session instead of rendering the previous account's company name.
+  /// Tracks which session (userId@serverUrl) we last initialised for.
+  /// Null = not yet initialised. On account switch the tuple changes, so the
+  /// widget detects it and re-runs `CompanyProvider.initialize()` against the
+  /// new session instead of rendering the previous account's company name.
   String? _initialisedFor;
 
-  // Guards the *automatic* retry-on-error path so a persistent failure (e.g.
-  // the server staying unreachable) retries exactly once instead of looping
-  // forever: initialize() fails -> notifyListeners() -> rebuild -> error is
-  // still non-null -> without this flag we'd schedule another initialize()
-  // immediately, fail again, and repeat indefinitely (looks like it's stuck
-  // "Loading..." because it never actually stops retrying).
+  /// Guards the *automatic* retry-on-error path so a persistent failure (e.g.
+  /// the server staying unreachable) retries exactly once instead of looping
+  /// forever: initialize() fails -> notifyListeners() -> rebuild -> error is
+  /// still non-null -> without this flag we'd schedule another initialize()
+  /// immediately, fail again, and repeat indefinitely (looks like it's stuck
+  /// "Loading..." because it never actually stops retrying).
   bool _hasAutoRetriedThisFailure = false;
 
+  /// Builds an identity key (`user@server#database`) for the current session, or null when signed out.
   String? _sessionKey(SessionService session) {
     final s = session.currentSession;
     if (s == null) return null;
     return '${s.userId}@${s.serverUrl}#${s.database}';
   }
 
+  /// Shows a loading pill, a tap-to-retry "No companies" pill, or the active company pill depending on the provider state.
+  ///
+  /// Also triggers [CompanyProvider.initialize] after the frame when a new account
+  /// is detected or the previous attempt failed (retried only once per failure).
   @override
   Widget build(BuildContext context) {
     return Consumer2<CompanyProvider, SessionService>(
@@ -93,6 +99,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
+  /// Builds the pill shown while the first company load is in progress.
   Widget _buildLoadingState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -112,12 +119,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
           SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                isDark ? Colors.white70 : Colors.black54,
-              ),
-            ),
+            child: MoboLoader(color: isDark ? Colors.white70 : Colors.black54),
           ),
           const SizedBox(width: 8),
           Text(
@@ -132,8 +134,19 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
+  /// Builds the "No companies" pill; tapping it retries loading the list.
   Widget _buildEmptyState(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Tap to try loading the companies again.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => context.read<CompanyProvider>().retry(),
+      child: _emptyPill(isDark),
+    );
+  }
+
+  /// Builds the visual "No companies" pill.
+  Widget _emptyPill(bool isDark) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
@@ -166,6 +179,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
+  /// Builds the app bar pill showing the active company (with a spinner while loading or switching); tapping it opens the selector.
   Widget _buildCompactDropdown(BuildContext context, CompanyProvider provider) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white70 : Colors.black87;
@@ -211,12 +225,7 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
               SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isDark ? Colors.white60 : Colors.black45,
-                  ),
-                ),
+                child: MoboLoader(color: isDark ? Colors.white60 : Colors.black45),
               ),
               const SizedBox(width: 4),
             ],
@@ -227,6 +236,10 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
+  /// Opens the company selector and refreshes the company list in the background.
+  ///
+  /// Shown as a bottom sheet on screens narrower than 1000 logical pixels, otherwise
+  /// as a popover anchored under the pill and clamped inside the viewport.
   void _showDropdownMenu(BuildContext context, CompanyProvider provider) async {
     // Always refetch on open to ensure we display up-to-date companies
     // Fire-and-forget so the UI opens immediately but shows a spinner while loading
@@ -250,13 +263,27 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
               ),
             ),
             padding: EdgeInsets.only(
-              top: 8,
               bottom: 16 + MediaQuery.of(context).padding.bottom,
             ),
-            child: _CompanyDropdownContent(
-              provider: provider,
-              onCompanyChanged: widget.onCompanyChanged,
-              width: screenSize.width, // take full width inside sheet
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Drag handle (§19), as on mobo_CRM's sheet.
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 12, bottom: 4),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.grey[700] : Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                _CompanyDropdownContent(
+                  provider: provider,
+                  onCompanyChanged: widget.onCompanyChanged,
+                  width: screenSize.width, // take full width inside sheet
+                ),
+              ],
             ),
           );
         },
@@ -319,15 +346,22 @@ class _CompanySelectorWidgetState extends State<CompanySelectorWidget> {
     );
   }
 
+  /// Returns the text inside the first pair of parentheses of [name], or [name] itself when there is none.
+  ///
+  /// Used to shorten names such as "Group (Branch)" in the pill.
   String formatCompanyName(String name) {
     final match = RegExp(r'\(([^)]+)\)').firstMatch(name);
     return match != null ? match.group(1)! : name;
   }
 }
 
+/// Content of the company selector sheet or popover: the list of companies with an active-company choice, allowed-company checkboxes and Reset/Confirm buttons.
 class _CompanyDropdownContent extends StatefulWidget {
+  /// Provider whose companies and selection are displayed and updated.
   final CompanyProvider provider;
+  /// Called after a confirmed change.
   final VoidCallback? onCompanyChanged;
+  /// Width of the content; defaults to 280 when null.
   final double? width;
 
   const _CompanyDropdownContent({
@@ -341,19 +375,53 @@ class _CompanyDropdownContent extends StatefulWidget {
       _CompanyDropdownContentState();
 }
 
+/// State for [_CompanyDropdownContent]; edits are held locally until the user confirms.
 class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
+  /// Company chosen as active in this sheet but not yet applied.
   late int _tempSelectedCompanyId;
+  /// Companies ticked as allowed in this sheet but not yet applied.
   late Set<int> _tempAllowedCompanyIds;
+  /// Whether the confirmed changes are currently being applied.
   bool _applying = false;
-  bool _resetting = false;
 
+  /// Set once the user picks or ticks something, so a reload finishing
+  /// underneath doesn't overwrite their choice (as in mobo_CRM).
+  bool _edited = false;
+
+  /// Copies the provider selection into the local edit state and listens for provider changes.
   @override
   void initState() {
     super.initState();
+    _syncFromProvider();
+    // Opening the selector reloads the companies; follow that reload instead
+    // of showing the list (and selection) as it was when the sheet opened.
+    widget.provider.addListener(_onProviderChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.provider.removeListener(_onProviderChanged);
+    super.dispose();
+  }
+
+  /// Resets the local edit state to the provider's current selection.
+  void _syncFromProvider() {
     _tempSelectedCompanyId = widget.provider.selectedCompanyId ?? -1;
     _tempAllowedCompanyIds = widget.provider.selectedAllowedCompanyIds.toSet();
   }
 
+  /// Follows provider updates (such as the reload started when the sheet opened) unless the user has already edited or changes are being applied.
+  void _onProviderChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (!_edited && !_applying) _syncFromProvider();
+    });
+  }
+
+  /// Applies the chosen active company and allowed companies through the provider, then closes the sheet.
+  ///
+  /// Just closes when nothing changed, and calls [_CompanyDropdownContent.onCompanyChanged]
+  /// when something was applied.
   void _onConfirm() async {
     // If nothing changed, just close
     final noActiveChange =
@@ -395,15 +463,22 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
     }
   }
 
+  /// Returns whether [a] and [b] contain the same ids.
   bool _setEquals(Set<int> a, Set<int> b) {
     if (a.length != b.length) return false;
     return a.containsAll(b);
   }
 
+  /// Builds the sheet content: an optional error banner, a loader or the company list, and the Reset/Confirm buttons.
+  ///
+  /// The active company's allowed checkbox is locked so it cannot be unticked, and
+  /// Confirm is disabled until something differs from the provider's selection.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).primaryColor;
+    final companies = widget.provider.companies;
+    final waiting = companies.isEmpty && widget.provider.isLoading;
 
     return Container(
       width: widget.width ?? 280,
@@ -444,14 +519,27 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                 ],
               ),
             ),
+          // Still loading and nothing to show yet.
+          if (waiting)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: MoboLoader(color: primaryColor),
+                ),
+              ),
+            )
+          else
           // Company list
           Flexible(
             child: ListView.builder(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: widget.provider.companies.length,
+              itemCount: companies.length,
               itemBuilder: (context, index) {
-                final company = widget.provider.companies[index];
+                final company = companies[index];
                 final companyId = company['id'] as int;
                 final companyName = company['name']?.toString() ?? '-';
 
@@ -476,6 +564,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                           ? null
                           : () {
                               setState(() {
+                                _edited = true;
                                 _tempSelectedCompanyId = companyId;
                                 _tempAllowedCompanyIds.add(companyId);
                               });
@@ -513,6 +602,7 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                     ? null
                                     : (val) {
                                         setState(() {
+                                          _edited = true;
                                           if (val == true) {
                                             _tempAllowedCompanyIds.add(
                                               companyId,
@@ -525,12 +615,12 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                                         });
                                       },
                                 size: 26,
-                                /// The active company's checkbox is locked
-                                /// (can't be unchecked) but should still
-                                /// read as checked, not greyed-out-disabled —
-                                /// same primary fill the enabled/checked
-                                /// state already uses (unaffected by theme,
-                                /// same as MoboCheckbox's own default).
+                                // The active company's checkbox is locked
+                                // (can't be unchecked) but should still
+                                // read as checked, not greyed-out-disabled —
+                                // same primary fill the enabled/checked
+                                // state already uses (unaffected by theme,
+                                // same as MoboCheckbox's own default).
                                 disabledBorderColor: primaryColor,
                                 disabledFillColor: primaryColor,
                               ),
@@ -554,72 +644,35 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                   child: SizedBox(
                     height: 48,
                     child: OutlinedButton(
-                      onPressed: (_applying || _resetting)
+                      // Like mobo_CRM: drop the choices made in this sheet
+                      // and close -- nothing is applied.
+                      onPressed: _applying
                           ? null
-                          : () async {
-                              setState(() => _resetting = true);
-                              try {
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                await prefs.remove(
-                                  'selected_allowed_company_ids',
-                                );
-                                await prefs.remove('selected_company_id');
-
-                                await widget.provider.initialize();
-                                if (mounted) {
-                                  setState(() {
-                                    _tempSelectedCompanyId =
-                                        widget.provider.selectedCompanyId ?? -1;
-                                    _tempAllowedCompanyIds = widget
-                                        .provider
-                                        .selectedAllowedCompanyIds
-                                        .toSet();
-                                  });
-                                  final ctx = navigatorKey.currentContext;
-                                  if (ctx != null && ctx.mounted) {
-                                    CustomSnackbar.showSuccess(
-                                      ctx,
-                                      'Synced with server',
-                                    );
-                                  }
-                                }
-                              } finally {
-                                if (mounted) setState(() => _resetting = false);
-                              }
+                          : () {
+                              setState(_syncFromProvider);
+                              Navigator.pop(context);
                             },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: primaryColor,
-                        /// Keep the same maroon look while the button is
-                        /// briefly disabled (resetting/applying) instead of
-                        /// falling back to the shared greyed-out look.
+                        // Keep the same maroon look while the button is
+                        // briefly disabled (resetting/applying) instead of
+                        // falling back to the shared greyed-out look.
                         disabledForegroundColor: primaryColor,
                         minimumSize: const Size(double.infinity, 48),
                         padding: EdgeInsets.zero,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        side: BorderSide(color: primaryColor, width: 1.2),
+                        side: BorderSide(color: primaryColor, width: 1.5),
                       ),
-                      child: _resetting
-                          ? SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  primaryColor,
-                                ),
-                              ),
-                            )
-                          : Text(
-                              'Reset',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 16,
-                                color: primaryColor,
-                              ),
-                            ),
+                      child: Text(
+                        'Reset',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                          color: primaryColor,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -636,7 +689,6 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                       );
                       final disabled =
                           _applying ||
-                          _resetting ||
                           widget.provider.isSwitching ||
                           (noActiveChange && noAllowedChange);
                       return SizedBox(
@@ -645,59 +697,32 @@ class _CompanyDropdownContentState extends State<_CompanyDropdownContent> {
                           onPressed: disabled ? null : _onConfirm,
                           style: ElevatedButton.styleFrom(
                             minimumSize: const Size(double.infinity, 48),
-                            // White in dark mode (not the maroon primary) so
-                            // the black label/spinner below stays readable —
-                            // dark-on-dark maroon was low-contrast otherwise.
-                            backgroundColor: isDark ? Colors.white : primaryColor,
-                            foregroundColor: isDark ? Colors.black : Colors.white,
-                            /// Keep the same look while disabled (no pending
-                            /// change yet) instead of the shared greyed-out
-                            /// disabled style — matches the reference design.
-                            disabledBackgroundColor:
-                                isDark ? Colors.white : primaryColor,
-                            disabledForegroundColor:
-                                isDark ? Colors.black : Colors.white,
+                            // Mobo with white text in both themes (anything
+                            // Mobo in light mode stays Mobo in dark).
+                            backgroundColor: primaryColor,
+                            foregroundColor: Colors.white,
+                            // Keep the same look while disabled (no pending
+                            // change yet) instead of the shared greyed-out
+                            // disabled style — matches the reference design.
+                            disabledBackgroundColor: primaryColor,
+                            disabledForegroundColor: Colors.white,
+                            elevation: 0,
                             padding: EdgeInsets.zero,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(12),
                             ),
                           ),
                           child: _applying
-                              ? Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              isDark
-                                                  ? Colors.black
-                                                  : Colors.white,
-                                            ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Applying...',
-                                      style: TextStyle(
-                                        color: isDark
-                                            ? Colors.black
-                                            : Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
+                              ? const ButtonLoading(
+                                  label: 'Applying...',
+                                  fontSize: 16,
                                 )
-                              : Text(
+                              : const Text(
                                   'Confirm',
                                   style: TextStyle(
-                                    color: isDark ? Colors.black : Colors.white,
+                                    color: Colors.white,
                                     fontWeight: FontWeight.w600,
-                                    fontSize: 13,
+                                    fontSize: 16,
                                   ),
                                 ),
                         ),

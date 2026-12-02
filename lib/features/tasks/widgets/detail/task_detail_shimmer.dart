@@ -4,11 +4,16 @@ import 'package:shimmer/shimmer.dart';
 import 'shimmer_bone.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Full-screen skeleton shown while the task detail screen loads.
+/// Mimics the info card, the pill tab row and the tab content card.
 class TaskDetailShimmer extends StatelessWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const TaskDetailShimmer({super.key, required this.isDark});
 
   @override
+  /// Builds the skeleton blocks inside a single [Shimmer] so they animate together.
+  /// Bottom padding leaves room for the hours bar overlaying the screen.
   Widget build(BuildContext context) {
     final base      = isDark ? AppColors.shimmerBaseDark : const Color(0xFFE8E8EC);
     final highlight = isDark ? AppColors.shimmerHighDark : AppColors.inputFillLight;

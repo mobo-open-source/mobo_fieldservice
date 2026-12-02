@@ -1,6 +1,8 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mobo_feild_service/shared/widgets/pinned_action_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -19,6 +21,9 @@ import 'package:mobo_feild_service/shared/widgets/pickers/duration_picker_sheet.
 import 'package:mobo_feild_service/shared/widgets/pickers/customer_typeahead_field.dart';
 import 'package:mobo_feild_service/shared/widgets/dialogs/confirm_discard_dialog.dart';
 
+/// Converts Odoo HTML into plain text for the description field: block tags
+/// become line breaks (list items get a bullet), other tags are removed, basic
+/// entities are decoded and runs of blank lines are collapsed.
 String _stripHtml(String html) {
   var text = html
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
@@ -40,114 +45,134 @@ String _stripHtml(String html) {
   return text.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 }
 
+/// Form for editing an existing Field Service task.
+///
+/// Pops with the updated [TaskModel] after a successful save so the caller can
+/// refresh without reloading.
 class EditTaskScreen extends StatefulWidget {
+  /// The task being edited; also the source of the initial form values.
   final TaskModel task;
-  const EditTaskScreen({super.key, required this.task});
+
+  /// Tests: a fake instead of the live server.
+  final TaskService? service;
+  const EditTaskScreen({super.key, required this.task, this.service});
 
   @override
   State<EditTaskScreen> createState() => _EditTaskScreenState();
 }
 
+/// State for [EditTaskScreen]: holds the form values, the option lists loaded
+/// from Odoo and the overlay pickers.
 class _EditTaskScreenState extends State<EditTaskScreen> {
-  final _service    = TaskService();
+  /// Service used for every Odoo call made by this form.
+  late final _service = widget.service ?? TaskService();
+  /// Key of the form, used to run field validators on submit.
   final _formKey    = GlobalKey<FormState>();
+  /// Scroll controller of the form list.
   final _scrollCtrl = ScrollController();
 
   /// Plain text fields
   final _titleCtrl = TextEditingController();
+  /// Allocated hours as decimal text; empty when none are allocated.
   final _hoursCtrl = TextEditingController();
+  /// Contact number; filled from the task's customer or a newly picked one.
   final _phoneCtrl = TextEditingController();
+  /// Task description as plain text (the record holds HTML).
   final _descriptionCtrl = TextEditingController();
 
   /// Meta lists loaded once
   List<Map<String, dynamic>> _projects   = [];
+  /// Stages of the selected project (`{id, name}` maps).
   List<Map<String, dynamic>> _stages     = [];
+  /// Available worksheet templates.
   List<Map<String, dynamic>> _worksheets = [];
+  /// Users that can be assigned to the task.
   List<Map<String, dynamic>> _users      = [];
+  /// Available task tags.
   List<Map<String, dynamic>> _tags       = [];
 
   /// Selections
   Map<String, dynamic>? _selectedProject;
+  /// Currently selected stage, or null.
   Map<String, dynamic>? _selectedStage;
+  /// Currently selected worksheet template, or null.
   Map<String, dynamic>? _selectedWorksheet;
+  /// Ids of the selected assignees.
   final Set<int> _assigneeIds = {};
+  /// Ids of the selected tags.
   final Set<int> _tagIds      = {};
+  /// Currently selected customer (partner), or null.
   Map<String, dynamic>? _selectedCustomer;
+  /// Selected priority (number of filled stars), capped by [_maxPriority].
   int       _priority     = 0;
   /// Odoo 17/18 only support priority 0-1 (Low/High) vs 0-3 (+Medium/Urgent)
   /// on 19+ — bounds how many stars are selectable so the value saved is
   /// always valid for the connected server. Defaults to 3 until probed.
   int       _maxPriority  = 3;
+  /// Planned start, or null when not scheduled.
   DateTime? _plannedStart;
+  /// Planned end, or null when not scheduled.
   DateTime? _plannedEnd;
+  /// Whether the task is flagged as under warranty.
   bool      _underWarranty = false;
 
   /// FSM feature flags — false until confirmed by Odoo settings fetch
   bool _showWorksheetSection = false;
+  /// Whether the "Under Warranty" switch is offered.
   bool _showWarrantySection  = false;
 
+  /// Whether the option lists are still loading (shows a loader instead of the form).
   bool _loadingMeta = true;
+  /// Whether the task is being saved (shows progress on the Save button).
   bool _saving      = false;
 
-  /// Change detection logic
+  /// What the form showed once it had been filled in from the task, or null
+  /// while it is still loading (a loader is shown then -- nothing can have
+  /// been edited).
+  ///
+  /// Changes are measured against this, not against the task record: the
+  /// form shows several values differently from how the record holds them --
+  /// the description as text (the record has HTML, `<p>...</p>`), the
+  /// priority within what this Odoo version allows, and the project, customer
+  /// and stage only once they have loaded. Compared with the record, a task
+  /// with a description, or a back press before the stage arrived, counted as
+  /// "changed" and asked to discard edits nobody had made.
+  Map<String, Object?>? _initialValues;
+
+  /// Returns the `id` of the option map [m] as an int, or null when absent.
+  static int? _idOf(Map<String, dynamic>? m) => (m?['id'] as num?)?.toInt();
+
+  /// Joins [ids] in ascending order into a comparable string.
+  static String _idList(Set<int> ids) => (ids.toList()..sort()).join(',');
+
+  /// Everything the user can edit on this form, as comparable values.
+  Map<String, Object?> _formValues() => {
+    'name': _titleCtrl.text.trim(),
+    'project': _idOf(_selectedProject),
+    'stage': _idOf(_selectedStage),
+    'assignees': _idList(_assigneeIds),
+    'tags': _idList(_tagIds),
+    'customer': _idOf(_selectedCustomer),
+    'phone': _phoneCtrl.text.trim(),
+    'warranty': _showWarrantySection ? _underWarranty : null,
+    'priority': _priority,
+    'worksheet': _showWorksheetSection ? _idOf(_selectedWorksheet) : null,
+    'start': _plannedStart?.toIso8601String(),
+    'end': _plannedEnd?.toIso8601String(),
+    'hours': double.tryParse(_hoursCtrl.text.trim()) ?? 0.0,
+    'description': _descriptionCtrl.text.trim(),
+  };
+
+  /// True once the user has changed something on the form.
   bool get _hasChanges {
-    final titleChanged = _titleCtrl.text.trim() != widget.task.name;
-    
-    final origProjId = widget.task.projectId;
-    final newProjId = (_selectedProject?['id'] as num?)?.toInt();
-    final projectChanged = newProjId != origProjId;
-
-    final origStageId = widget.task.stageId;
-    final newStageId = (_selectedStage?['id'] as num?)?.toInt();
-    final stageChanged = newStageId != origStageId;
-
-    final origAssignees = widget.task.assigneeIds.toSet();
-    final assigneesChanged = !_setEquals(_assigneeIds, origAssignees);
-
-    final origTags = widget.task.tagIds.toSet();
-    final tagsChanged = !_setEquals(_tagIds, origTags);
-
-    final origCustId = widget.task.partnerId;
-    final newCustId = (_selectedCustomer?['id'] as num?)?.toInt();
-    final customerChanged = newCustId != origCustId;
-
-    final phoneChanged = _phoneCtrl.text.trim() != widget.task.partnerPhone;
-    final warrantyChanged = _showWarrantySection && _underWarranty != widget.task.underWarranty;
-    final priorityChanged = _priority != widget.task.priority;
-
-    final origWorksheetId = widget.task.worksheetTemplateId;
-    final newWorksheetId = (_selectedWorksheet?['id'] as num?)?.toInt();
-    final worksheetChanged = _showWorksheetSection && newWorksheetId != origWorksheetId;
-
-    final startChanged = _plannedStart != widget.task.plannedDateBegin;
-    final endChanged = _plannedEnd != widget.task.plannedDateEnd;
-
-    final hours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
-    final hoursChanged = hours != widget.task.allocatedHours;
-
-    final descriptionChanged = _descriptionCtrl.text.trim() != widget.task.description;
-
-    return titleChanged ||
-        projectChanged ||
-        stageChanged ||
-        assigneesChanged ||
-        tagsChanged ||
-        customerChanged ||
-        phoneChanged ||
-        warrantyChanged ||
-        priorityChanged ||
-        startChanged ||
-        endChanged ||
-        hoursChanged ||
-        descriptionChanged ||
-        worksheetChanged;
+    final initial = _initialValues;
+    if (initial == null) return false;
+    final now = _formValues();
+    return now.keys.any((k) => now[k] != initial[k]);
   }
 
-  bool _setEquals<T>(Set<T> a, Set<T> b) {
-    if (a.length != b.length) return false;
-    return a.containsAll(b);
-  }
-
+  /// Whether Save is enabled: title, project, customer and at least one assignee
+  /// are set and something has changed.
   bool get _canSubmit =>
       _titleCtrl.text.trim().isNotEmpty &&
       _selectedProject != null &&
@@ -181,7 +206,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
   OverlayEntry? _tagOverlay;
   final _tagFocus = FocusNode();
 
-  /// ── Init state
+  // ── Init state
   @override
   void initState() {
     super.initState();
@@ -195,14 +220,14 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     _assigneeIds.addAll(widget.task.assigneeIds);
     _tagIds.addAll(widget.task.tagIds);
 
-    /// Initial setup for controller listeners
+    // Initial setup for controller listeners
     _titleCtrl.addListener(_rebuild);
     _projectCtrl.addListener(_rebuild);
     _hoursCtrl.addListener(_rebuild);
     _phoneCtrl.addListener(_rebuild);
     _descriptionCtrl.addListener(_rebuild);
 
-    /// Setup focus node behaviors
+    // Setup focus node behaviors
     _projectFocus.addListener(() {
       if (!_projectFocus.hasFocus) {
         _projectOverlay?.remove();
@@ -248,8 +273,12 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     super.dispose();
   }
 
+  /// Rebuilds the form; used as a text listener so the Save button state follows
+  /// the fields.
   void _rebuild() => setState(() {});
 
+  /// Closes the screen, first asking for confirmation when there are unsaved
+  /// changes.
   Future<void> _maybeLeave() async {
     if (!_hasChanges) {
       Navigator.pop(context);
@@ -259,6 +288,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     if (discard == true && mounted) Navigator.pop(context);
   }
 
+  /// Removes every open suggestion overlay.
   void _removeAllOverlays() {
     _projectOverlay?.remove();   _projectOverlay  = null;
     _stageOverlay?.remove();     _stageOverlay    = null;
@@ -269,6 +299,10 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
 
   /// ── Load meta ──────────────────────────────────────────────────────────────
 
+  /// Loads the option lists and Field Service settings, pre-selects the task's
+  /// project, worksheet template and customer, and records the form's initial
+  /// values. The stages are fetched afterwards so the form shows straight away;
+  /// the task's own stage is then selected without counting as an edit.
   Future<void> _loadMeta() async {
     final results = await Future.wait([
       _service.fetchProjects(),
@@ -328,6 +362,8 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
       }
 
       _loadingMeta = false;
+      // The form as it opens: what "no changes" means from here on.
+      _initialValues = _formValues();
     });
 
     // Load stages asynchronously — the form is already visible at this point;
@@ -336,6 +372,8 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     if (widget.task.projectId != null) {
       final stages = await _service.fetchStageObjects(projectId: widget.task.projectId);
       if (!mounted) return;
+      // The user picked another project meanwhile: its own stages apply.
+      if (_idOf(_selectedProject) != widget.task.projectId) return;
       setState(() {
         _stages = stages;
         if (widget.task.stageId != null) {
@@ -346,10 +384,15 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
           _selectedStage = matchedStage;
           _stageCtrl.text = matchedStage['name']?.toString() ?? '';
         }
+        // The task's stage arriving is not an edit.
+        _initialValues?['stage'] = _idOf(_selectedStage);
       });
     }
   }
 
+  /// Loads the stages of [projectId], keeping the current stage if it still
+  /// exists and otherwise selecting the first one. With a null project the stage
+  /// list and selection are cleared.
   Future<void> _loadStagesForProject(int? projectId) async {
     if (projectId == null) {
       setState(() {
@@ -376,6 +419,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     });
   }
 
+  /// Formats [dt] as `dd/MM/yyyy  HH:mm`.
   String _formatDateTime(DateTime dt) {
     return '${dt.day.toString().padLeft(2, '0')}/'
         '${dt.month.toString().padLeft(2, '0')}/'
@@ -386,6 +430,9 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
 
   /// ── Submit ─────────────────────────────────────────────────────────────────
 
+  /// Validates the form and saves the task. On success it shows a message and
+  /// pops with a copy of the task updated from the form values; on failure the
+  /// server's error message is shown.
   Future<void> _submit() async {
     if (!_canSubmit || _saving) return;
     if (!_formKey.currentState!.validate()) return;
@@ -431,12 +478,14 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     if (errorMsg == null) {
       CustomSnackbar.showSuccess(context, 'Task updated successfully');
       
+      /// Reduces a date value to its `YYYY-MM-DD` part.
       String parseOdooDt(dynamic v) {
         if (v == null) return '';
         final s = v.toString();
         return s.length >= 10 ? s.substring(0, 10) : s;
       }
 
+      /// Formats [dt] for display, e.g. `Nov 6, 2026  9:30 AM`.
       String fmt12(DateTime dt) {
         final months = ['Jan','Feb','Mar','Apr','May','Jun',
                         'Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -502,10 +551,13 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
 
   /// ── Build ──────────────────────────────────────────────────────────────────
 
+  /// Builds the form (General, Information, Description and Schedule sections)
+  /// with a pinned Save button. A back gesture goes through [_maybeLeave], and
+  /// tapping outside a field closes any open overlay.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg     = isDark ? AppColors.scaffoldDark : const Color(0xFFF2F3F7);
+    final bg     = isDark ? Colors.grey[900]! : const Color(0xFFF3F3F3);
 
     return PopScope(
       canPop: false,
@@ -538,8 +590,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
         ),
         body: SafeArea(top: false, child: _loadingMeta
             ? const Center(
-                child: CircularProgressIndicator(
-                    color: primaryColor, strokeWidth: 2.5))
+                child: MoboLoader(color: primaryColor))
             : Column(
                 children: [
                   Expanded(
@@ -759,22 +810,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
                       ),
                     ),
                   ),
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      16, 12, 16,
-                      12 + MediaQuery.of(context).padding.bottom,
-                    ),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      border: Border(
-                        top: BorderSide(
-                          color: isDark ? Colors.white12 : Colors.black12,
-                          width: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: _createButton(isDark),
-                  ),
+                  PinnedActionBar(child: _createButton(isDark)),
                 ],
               )),
       ),
@@ -783,6 +819,8 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
   }
 
 
+  /// Builds the tappable priority stars; tapping the last filled star clears the
+  /// priority.
   Widget _priorityStars(bool isDark) {
     return Row(
       children: List.generate(_maxPriority, (i) {
@@ -805,6 +843,8 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     );
   }
 
+  /// Wraps [child] with a small label above it, adding a red asterisk when
+  /// [isRequired].
   Widget _labeled(bool isDark, String label, Widget child,
       {bool isRequired = false}) =>
       Column(
@@ -832,6 +872,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
         ],
       );
 
+  /// Opens the duration picker and stores the chosen hours as allocated time.
   Future<void> _pickAllocatedHours() async {
     final currentHours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
     final hours = await DurationPickerSheet.pickHours(
@@ -845,6 +886,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     }
   }
 
+  /// Allocated time as `Xh Ym`, or `0.00` when empty.
   String get _formattedAllocatedHours {
     final hours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
     final totalMinutes = (hours * 60).round();
@@ -856,32 +898,31 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     return '${h}h ${m}m';
   }
 
+  /// Builds the Save Changes button, disabled until the form is valid and has
+  /// changes, with a loading label while saving.
   Widget _createButton(bool isDark) {
     final enabled = _canSubmit;
     return SizedBox(
       width: double.infinity,
-      height: 52,
+      height: 48,
       child: ElevatedButton(
         onPressed: enabled ? _submit : null,
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryColor,
-          disabledBackgroundColor: AppColors.buttonDisabledBg(isDark),
-          disabledForegroundColor: AppColors.buttonDisabledFg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          disabledBackgroundColor:
+              isDark ? Colors.grey[700]! : const Color(0xFFBDBDBD),
+          disabledForegroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           elevation: 0,
         ),
         child: _saving
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                    color: Colors.white, strokeWidth: 2))
+            ? const ButtonLoading(label: 'Saving...')
             : Text(
                 'Save Changes',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: enabled ? Colors.white : AppColors.buttonDisabledFg,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
                 ),
               ),
         ),
@@ -890,6 +931,9 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
 
   /// ── Overlay implementation ──────────────────────────────────────────────────
 
+  /// Shows a single-select dropdown list anchored to [link], closing any other
+  /// overlay first. [onSelect] receives the tapped item, [overlayRef] receives the
+  /// created entry, and [colorFn] optionally colours an item by its name.
   void _showSimpleOverlay({
     required LayerLink link,
     required void Function(OverlayEntry) overlayRef,
@@ -1186,6 +1230,9 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
 
   /// ── DateTime Picker ────────────────────────────────────────────────────────
 
+  /// Lets the user pick a date and then a time for the planned start
+  /// ([isStart] true) or end. Rejects a start after the end (or the reverse) with
+  /// a warning.
   Future<void> _pickDateTime({required bool isStart}) async {
     final now = DateTime.now();
     final initial = isStart
@@ -1298,6 +1345,7 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     }
   }
 
+  /// Rounded, filled decoration shared by input-like containers.
   BoxDecoration _fieldDeco(bool isDark) {
     return BoxDecoration(
       color: isDark ? AppColors.inputFillDark : AppColors.inputFillLight,

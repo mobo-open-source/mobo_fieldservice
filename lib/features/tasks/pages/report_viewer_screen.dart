@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,7 +10,9 @@ import '../../../core/const/app_colors.dart';
 /// In-app viewer for a downloaded Field Service report (PDF): pinch to
 /// zoom and swipe between pages. View only: no download or share actions.
 class ReportViewerScreen extends StatefulWidget {
+  /// The downloaded PDF file to display.
   final File file;
+  /// Report title, shown in the app bar until the page count is known.
   final String title;
 
   const ReportViewerScreen({super.key, required this.file, required this.title});
@@ -18,7 +21,9 @@ class ReportViewerScreen extends StatefulWidget {
   State<ReportViewerScreen> createState() => _ReportViewerScreenState();
 }
 
+/// State for [ReportViewerScreen]: owns the PDF controller.
 class _ReportViewerScreenState extends State<ReportViewerScreen> {
+  /// Controller for the pinch-zoom PDF view; opens [ReportViewerScreen.file].
   late final PdfControllerPinch _controller;
 
   @override
@@ -35,6 +40,9 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
     super.dispose();
   }
 
+  /// Builds the app bar (with a "Page x of y" subtitle) and the pinch-zoom PDF
+  /// view, with loaders while loading and a plain message if the file cannot
+  /// be rendered.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -88,10 +96,10 @@ class _ReportViewerScreenState extends State<ReportViewerScreen> {
         builders: PdfViewPinchBuilders<DefaultBuilderOptions>(
           options: const DefaultBuilderOptions(),
           documentLoaderBuilder: (_) => const Center(
-            child: CircularProgressIndicator(color: primaryColor),
+            child: MoboLoader(color: primaryColor),
           ),
           pageLoaderBuilder: (_) => const Center(
-            child: CircularProgressIndicator(color: primaryColor),
+            child: MoboLoader(color: primaryColor),
           ),
           errorBuilder: (_, error) => Center(
             child: Padding(

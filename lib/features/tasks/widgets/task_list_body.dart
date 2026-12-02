@@ -10,43 +10,60 @@ import '../../../shared/widgets/errors/common_error_widget.dart';
 import '../model/task_filter.dart';
 import '../model/task_model.dart';
 import '../provider/task_provider.dart';
+import 'kanban/task_kanban_board.dart';
+import 'kanban/task_kanban_shimmer.dart';
 import 'task_card.dart';
 
 import '../../../shared/widgets/group_by/app_group_expansion_tile.dart';
+import '../../../core/services/odoo_session_manager.dart';
 import '../../../shared/widgets/group_by/group_expansion_header.dart';
 
+/// The Task tab's body: loading / error / empty states shared by both views,
+/// then either the Kanban board or the list, per [TaskProvider.viewMode].
 class TaskListBody extends StatelessWidget {
   const TaskListBody({super.key});
 
+  /// Cross-fades between the loading, error, empty and content states.
   @override
   Widget build(BuildContext context) {
     final p = context.watch<TaskProvider>();
     // Cross-fade between loading / error / empty / list instead of popping.
+    // The view is part of the key so a Kanban <-> List switch cross-fades too.
     final state = p.isLoading
         ? 'loading'
         : p.error != null
             ? 'error'
             : p.tasks.isEmpty
                 ? 'empty'
-                : 'list';
+                : 'content';
     return SmoothSwitcher(
-      stateKey: state,
+      stateKey: '${p.viewMode.name}-$state',
       child: _content(context, p),
     );
   }
 
+  /// Builds the widget for the current [TaskProvider] state: shimmer while loading,
+  /// an error with retry, an empty state (with a clear-filters action when
+  /// filtered), the Kanban board, or the flat / grouped pull-to-refresh list.
   Widget _content(BuildContext context, TaskProvider p) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (p.isLoading) {
-      return _TaskShimmerList(isDark: isDark);
+      return p.isKanban
+          ? TaskKanbanShimmer(isDark: isDark)
+          : _TaskShimmerList(isDark: isDark);
     }
 
     if (p.error != null) {
       return CommonErrorWidget(
         title: 'Failed to Load Tasks',
         message: p.error.toString(),
-        onRetry: () => context.read<TaskProvider>().fetchTasks(),
+        onRetry: () {
+            // Ask the server what it has again (a module may have been
+            // installed meanwhile), then reload with the same search.
+            OdooSessionManager.recheckServer();
+            context.read<TaskProvider>().fetchTasks();
+          },
       );
     }
 
@@ -58,12 +75,15 @@ class TaskListBody extends StatelessWidget {
         subtitle: hasFilter
             ? 'No tasks match your current filter'
             : 'You have no tasks assigned yet',
-        actionLabel: hasFilter ? 'Clear Filter' : 'Retry',
+        isFiltered: hasFilter,
+        actionLabel: 'Retry',
         onAction: hasFilter
             ? () => context.read<TaskProvider>().clearFilters()
             : () => context.read<TaskProvider>().fetchTasks(),
       );
     }
+
+    if (p.isKanban) return TaskKanbanBoard(isDark: isDark);
 
     final grouped = p.grouped;
     final isGrouped = p.groupBy != TaskGroupBy.none;
@@ -93,6 +113,10 @@ class TaskListBody extends StatelessWidget {
   }
 }
 
+/// Task list split into collapsible groups (stage, project, priority or
+/// deadline), with expand-all / collapse-all controls.
+///
+/// [grouped] maps a group label to its tasks.
 class _GroupedTaskList extends StatefulWidget {
   final Map<String, List<TaskModel>> grouped;
   final bool isDark;
@@ -106,15 +130,20 @@ class _GroupedTaskList extends StatefulWidget {
   State<_GroupedTaskList> createState() => _GroupedTaskListState();
 }
 
+/// State for [_GroupedTaskList]; remembers which groups are expanded.
 class _GroupedTaskListState extends State<_GroupedTaskList> {
+  /// Expanded flag per group label; a group missing from the map counts as expanded.
   final Map<String, bool> _expandedGroups = {};
 
+  /// Whether every group is currently expanded.
   bool get _allExpanded =>
       widget.grouped.keys.every((key) => _expandedGroups[key] ?? true);
 
+  /// Whether at least one group is currently expanded.
   bool get _anyExpanded =>
       widget.grouped.keys.any((key) => _expandedGroups[key] ?? true);
 
+  /// Builds the expand/collapse header followed by one expansion tile per group.
   @override
   Widget build(BuildContext context) {
     final sortedKeys = widget.grouped.keys.toList();
@@ -175,10 +204,12 @@ class _GroupedTaskListState extends State<_GroupedTaskList> {
 
 /// ── Shimmer loading list ──────────────────────────────────────────────────────
 
+/// Loading skeleton for the flat task list: eight placeholder cards.
 class _TaskShimmerList extends StatelessWidget {
   final bool isDark;
   const _TaskShimmerList({required this.isDark});
 
+  /// Builds the shimmering placeholder list.
   @override
   Widget build(BuildContext context) {
     final base      = isDark ? AppColors.elevatedDark : AppColors.dividerLight;

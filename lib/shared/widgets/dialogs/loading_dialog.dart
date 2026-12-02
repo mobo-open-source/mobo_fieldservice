@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import '../loaders/loading_widget.dart';
 
 /// Reusable loading dialog
+///
+/// Static helpers to show and dismiss a modal loading popup.
 class LoadingDialog {
   /// [indicator], [cardColor], [borderRadius], [padding], [messageStyle] and
   /// [subtitle] let a caller preserve its own pre-existing look (spinner
   /// style, card tint, spacing) while still sharing this dialog's
   /// show/dismiss plumbing — they default to this dialog's own standard
   /// appearance, unchanged for every other caller.
+  ///
+  /// Shows a non-dismissible loading dialog with an optional [message] and
+  /// [subtitle].
+  ///
+  /// Back navigation is blocked until [hide] is called.
   static void show(
     BuildContext context, {
     String? message,
@@ -84,6 +91,7 @@ class LoadingDialog {
     );
   }
 
+  /// Closes the loading dialog (or whatever route is on top) if one can be popped.
   static void hide(BuildContext context) {
     if (Navigator.canPop(context)) {
       Navigator.pop(context);

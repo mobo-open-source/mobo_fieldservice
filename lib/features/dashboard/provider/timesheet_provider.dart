@@ -10,6 +10,7 @@ import '../services/timesheet_service.dart';
 
 /// Keeps the ongoing "timer running" notification in step with the timer.
 extension _TimerNotificationSync on TimesheetProvider {
+  /// Shows the notification for the active timer (live while running, frozen while paused), or removes it when no timer exists.
   void _syncNotification() {
     final id = _activeTaskId;
     if (_stopwatch == null || id == null) {
@@ -26,9 +27,16 @@ extension _TimerNotificationSync on TimesheetProvider {
   }
 }
 
+/// Owns the app-wide work timer and the task list used to pick what to time.
+///
+/// Elapsed time is measured with a stopwatch plus an accumulated duration, and the
+/// session is persisted so it survives the app being killed. A notification mirrors
+/// the timer, and the timer is resynced when the app returns to the foreground.
 class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
+  /// Service that reads tasks and records timesheet entries on Odoo.
   final TimesheetService _service;
 
+  /// Creates the provider, starts observing app lifecycle changes and restores any timer that was running when the app last closed.
   TimesheetProvider({TimesheetService? service})
     : _service = service ?? TimesheetService() {
     WidgetsBinding.instance.addObserver(this);
@@ -42,49 +50,71 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Resyncs the running timer when the app returns to the foreground.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _handleAppResume();
   }
 
-  ///  Task list
+  //  Task list
 
+  /// Tasks and shifts offered by the task picker.
   List<ProjectItem> _tasks = [];
+  /// Whether the task list is being fetched.
   bool _isLoading = false;
+  /// Message of the last failed fetch or timer save, or null.
   String? _error;
+  /// Current search text of the task picker.
   String _query = '';
 
+  /// Tasks and shifts offered by the task picker.
   List<ProjectItem> get tasks => _tasks;
+  /// Whether the task list is being fetched.
   bool get isLoading => _isLoading;
+  /// Message of the last failed fetch or timer save, or null.
   String? get error => _error;
+  /// Current search text of the task picker.
   String get query => _query;
 
-  ///  Filtered Task list
+  //  Filtered Task list
 
+  /// The tasks that match [query] in their name, project or shift name; all tasks when the query is empty.
   List<ProjectItem> get filtered {
     if (_query.isEmpty) return _tasks;
     final q = _query.toLowerCase();
-    return _tasks
-        .where(
-          (t) =>
-              t.name.toLowerCase().contains(q) ||
-              t.projectName.toLowerCase().contains(q),
-        )
-        .toList();
+    return _tasks.where((t) => t.matches(q)).toList();
   }
 
+  /// The task picker's search (see ProjectPickerSheet, which starts every
+  /// opening with it empty).
   void setQuery(String v) {
+    if (v == _query) return;
     _query = v;
     notifyListeners();
   }
 
+  /// Loads the tasks the user can time.
+  ///
+  /// On failure the previous list is kept and [error] is set, so a failed request is
+  /// not mistaken for "no tasks assigned".
   Future<void> fetchTasks() async {
     if (_isLoading) return;
     _isLoading = true;
     _error = null;
     notifyListeners();
     try {
-      _tasks = await _service.fetchProjects();
+      final result = await _service.fetchProjects();
+      // fetchProjects never throws: a failed read comes back as [] with the
+      // reason in TimesheetService.lastError. Without this check a dropped
+      // request was indistinguishable from "no tasks assigned to you" -- the
+      // picker said there were no tasks when the server simply hadn't
+      // answered. Keep whatever list we already had rather than blanking it.
+      final failure = TimesheetService.lastError;
+      if (result.isEmpty && failure != null) {
+        _error = failure;
+      } else {
+        _tasks = result;
+      }
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -102,30 +132,52 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// every change so it survives the app being fully killed and relaunched
   /// (see [_persistTimerState]/[_restoreTimerState]).
   int? _activeTaskId;
+  /// Id of the open timesheet line the timer is recording into.
   int? _activeTimesheetId;
+  /// The task or shift being timed.
   ProjectItem? _activeTask;
+  /// Measures the segment currently running; null when there is no timer session.
   Stopwatch? _stopwatch;
+  /// Total of the completed segments of the session (reset to zero on start).
   Duration _accumulatedDuration = Duration.zero;
+  /// When the timer session started.
   DateTime? _timerStartTime;
+  /// When the current segment started, used to rebuild elapsed time after a restart.
   DateTime? _lastResumeTime;
+  /// Whether the timer session is paused.
   bool _isTimerPaused = false;
+  /// One-second ticker that notifies listeners while the timer is running.
   Timer? _ticker;
 
+  /// Id of the task or shift being timed, or null.
   int? get activeTaskId => _activeTaskId;
+  /// Id of the timesheet line the timer is recording into, or null.
   int? get activeTimesheetId => _activeTimesheetId;
+  /// Total time recorded in the current session, across pauses.
   Duration get activeElapsed =>
       _accumulatedDuration + (_stopwatch?.elapsed ?? Duration.zero);
 
   /// True whenever a timer session exists — running OR paused. (Whether it's
   /// actively ticking right now is [isTimerPaused].)
   bool get isTimerRunning => _stopwatch != null;
+  /// Whether the timer session is paused.
   bool get isTimerPaused => _isTimerPaused;
+  /// The task or shift being timed, or null.
   ProjectItem? get activeTask => _activeTask;
 
-  /// ── Global Active Timer State
+  /// Whether the running timer is on this task ([shift]: this Odoo 20
+  /// shift). A task and a shift can have the same id number.
+  bool isRunningOn(int id, {bool shift = false}) =>
+      isTimerRunning &&
+      _activeTaskId == id &&
+      (_activeTask?.isShift ?? false) == shift;
 
+  // ── Global Active Timer State
+
+  /// Shared-preferences key under which the timer session is persisted.
   static const String _timerStateKey = 'active_timer_state';
 
+  /// Starts a new timer session for [task] recording into [timesheetId], then persists it and shows the notification.
   void startGlobalTimer(ProjectItem task, int timesheetId) {
     _ticker?.cancel();
     _activeTaskId = task.id;
@@ -143,6 +195,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _syncNotification();
   }
 
+  /// Starts the one-second ticker that refreshes listeners while the timer runs.
   void _startTicker() {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -154,7 +207,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  ///Timer operations
+  //Timer operations
   //
   // The invariant these three methods maintain: [_accumulatedDuration]
   // holds every COMPLETED segment, and the stopwatch only ever measures the
@@ -162,6 +215,9 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
   // the sum of the two, so the stopwatch must be reset the moment its time
   // is folded into the accumulated total — otherwise that segment is
   // counted twice.
+  /// Pauses the timer, folding the running segment into the accumulated time.
+  ///
+  /// Also pauses the server-side timer without waiting for the result.
   void pauseGlobalTimer() {
     if (_stopwatch == null || !_stopwatch!.isRunning) return;
     _stopwatch!.stop();
@@ -186,6 +242,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Resumes a paused timer with a fresh stopwatch segment, and resumes the server-side timer.
   void resumeGlobalTimer() {
     if (_stopwatch == null || _stopwatch!.isRunning) return;
     // Everything up to the pause already sits in _accumulatedDuration and
@@ -207,6 +264,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Discards the timer session in memory and on disk and removes the notification, without saving anything to Odoo.
   void clearGlobalTimer() {
     _ticker?.cancel();
     _ticker = null;
@@ -223,7 +281,11 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _syncNotification();
   }
 
-  ///Timer operations
+  //Timer operations
+  /// Stops the running timer and saves its time (at least one minute) as a completed entry.
+  ///
+  /// The local timer is cleared first; a failed save is ignored so the entry can be
+  /// added manually. Does nothing when no timer is active.
   Future<void> autoStopAndSaveRunningTimer() async {
     if (_activeTaskId == null || _activeTimesheetId == null) return;
 
@@ -241,8 +303,8 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
         elapsed: elapsed,
         description: 'Completed: $taskName',
       );
-    } catch (e) {
-      if (kDebugMode) print('TimesheetProvider: auto-stop save failed: $e');
+    } catch (_) {
+      // Best-effort: the entry can still be added manually.
     }
   }
 
@@ -269,6 +331,10 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     _syncNotification();
   }
 
+  /// Saves the timer session to shared preferences so it survives an app restart. Failures are ignored.
+  ///
+  /// The snapshot is taken before the first await and dropped if the timer is
+  /// cleared meanwhile, so a stopped timer is never resurrected.
   Future<void> _persistTimerState() async {
     final taskId = _activeTaskId;
     final startTime = _timerStartTime;
@@ -285,6 +351,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
       'taskName': _activeTask?.name,
       'projectName': _activeTask?.projectName,
       'stageName': _activeTask?.stageName,
+      'isShift': _activeTask?.isShift ?? false,
       'startTime': startTime.toIso8601String(),
       'lastResumeTime': _lastResumeTime?.toIso8601String(),
       'isPaused': _isTimerPaused,
@@ -297,19 +364,18 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
       // snapshot that _clearPersistedTimerState has already superseded.
       if (_activeTaskId == null || _timerStartTime == null) return;
       await prefs.setString(_timerStateKey, jsonEncode(data));
-    } catch (e) {
-      if (kDebugMode)
-        print('TimesheetProvider: failed to persist timer state: $e');
+    } catch (_) {
+      // Persisting is best-effort; the timer keeps running in memory.
     }
   }
 
+  /// Removes the persisted timer session. Failures are ignored.
   Future<void> _clearPersistedTimerState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_timerStateKey);
-    } catch (e) {
-      if (kDebugMode)
-        print('TimesheetProvider: failed to clear persisted timer state: $e');
+    } catch (_) {
+      // A stale snapshot is harmless; the next save overwrites it.
     }
   }
 
@@ -322,13 +388,22 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_timerStateKey);
-      if (raw == null) return;
+      if (raw == null) {
+        // No timer to resume: clear a "timer running" notification that an
+        // earlier run of the app may have left behind.
+        TimerNotificationService.instance.cancel();
+        return;
+      }
       final data = jsonDecode(raw) as Map<String, dynamic>;
 
       final taskId = data['taskId'] as int?;
       final timesheetId = data['timesheetId'] as int?;
       final startTimeStr = data['startTime'] as String?;
-      if (taskId == null || timesheetId == null || startTimeStr == null) return;
+      if (taskId == null || timesheetId == null || startTimeStr == null) {
+        TimerNotificationService.instance.cancel();
+        await _clearPersistedTimerState();
+        return;
+      }
 
       final startTime = DateTime.parse(startTimeStr);
       final isPaused = data['isPaused'] == true;
@@ -352,6 +427,7 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
         name: data['taskName']?.toString() ?? '',
         projectName: data['projectName']?.toString() ?? '',
         stageName: data['stageName']?.toString() ?? '',
+        isShift: data['isShift'] == true,
       );
       _timerStartTime = startTime;
       _isTimerPaused = isPaused;
@@ -366,19 +442,23 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       notifyListeners();
       _syncNotification();
-    } catch (e) {
-      if (kDebugMode)
-        print('TimesheetProvider: failed to restore timer state: $e');
+    } catch (_) {
       await _clearPersistedTimerState();
     }
   }
 
+  /// Whether a timer save is in progress.
   bool _isSubmitting = false;
+  /// Whether a timer save is in progress.
   bool get isSubmitting => _isSubmitting;
 
   /// Returns the created timesheet (analytic line) id, or null on failure.
   Future<int?> startTimer(int taskId) => _service.startTimer(taskId);
 
+  /// Saves the timer's [elapsed] time and [description] on the timesheet line [timesheetId] of [taskId].
+  ///
+  /// Time under a minute is saved as one minute. Returns whether the save succeeded;
+  /// [error] is set otherwise.
   Future<bool> stopTimer({
     required int taskId,
     required int timesheetId,
@@ -409,9 +489,11 @@ class TimesheetProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Cancels the timer on [taskId], deleting the timesheet line [timesheetId] created for it.
   Future<void> cancelTimer({required int timesheetId, required int taskId}) =>
       _service.cancelTimer(timesheetId: timesheetId, taskId: taskId);
 
+  /// Clears the timer, the notification, the task list and the search text, for example on logout or account switch.
   void reset() {
     _ticker?.cancel();
     _ticker = null;

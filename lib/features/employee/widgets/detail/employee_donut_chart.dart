@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../model/employee_stats_model.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Card showing an employee's task breakdown (active, completed, cancelled) as a donut chart with a legend.
+///
+/// Shows an empty-state message when the employee has no assigned tasks.
 class EmployeeDonutChart extends StatelessWidget {
   final EmployeeStats stats;
   final bool isDark;
@@ -139,6 +142,7 @@ class EmployeeDonutChart extends StatelessWidget {
   }
 }
 
+/// One slice of the donut: a label, its task count and its colour.
 class _Segment {
   final String label;
   final int value;
@@ -146,6 +150,7 @@ class _Segment {
   const _Segment(this.label, this.value, this.color);
 }
 
+/// Legend entry for a [_Segment] showing its colour dot, label, count and percentage of the total.
 class _LegendRow extends StatelessWidget {
   final _Segment segment;
   final int total;
@@ -202,6 +207,7 @@ class _LegendRow extends StatelessWidget {
   }
 }
 
+/// Paints the donut: a faint background track followed by one rounded arc per non-empty segment, separated by a small gap.
 class _DonutPainter extends CustomPainter {
   final List<_Segment> segments;
   final int total;
@@ -222,7 +228,7 @@ class _DonutPainter extends CustomPainter {
     final strokeW = radius * 0.30;
     final rect = Rect.fromCircle(center: center, radius: radius - strokeW / 2);
 
-    /// Background track
+    // Background track
     canvas.drawCircle(
       center,
       radius - strokeW / 2,
@@ -255,6 +261,7 @@ class _DonutPainter extends CustomPainter {
     }
   }
 
+  /// Repaints only when the total or the theme brightness changes.
   @override
   bool shouldRepaint(_DonutPainter old) =>
       old.total != total || old.isDark != isDark;

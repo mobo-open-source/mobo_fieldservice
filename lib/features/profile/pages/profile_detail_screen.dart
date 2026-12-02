@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import '../../../shared/widgets/avatars/profile_avatar.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -24,6 +25,13 @@ import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/haptics_service.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Screen showing the signed-in user's profile details, with an edit mode.
+///
+/// In edit mode the name, email, phone, mobile, website, job title, related
+/// company, address and photo can be changed. Edits are written through
+/// [ProfileProvider], which queues them when offline. The screen pops with `true`
+/// when something was saved. Fields that don't exist on the connected Odoo version
+/// (e.g. mobile on Odoo 19, company on Odoo 17) are hidden or read-only.
 class ProfileDetailScreen extends StatefulWidget {
   const ProfileDetailScreen({super.key});
 
@@ -31,16 +39,24 @@ class ProfileDetailScreen extends StatefulWidget {
   State<ProfileDetailScreen> createState() => _ProfileDetailScreenState();
 }
 
+/// State for [ProfileDetailScreen]; owns the form controllers, edit mode and save flow.
 class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
+  /// Whether the fields are currently editable.
   bool _isEditMode = false;
+  /// True while a save is in progress, which disables the Save and Cancel actions.
   bool _isSaving = false;
+  /// Whether the blocking loading dialog is currently shown, so it is opened and closed exactly once.
   bool _isShowingLoadingDialog = false;
+  /// Whether any save succeeded; returned to the previous screen when this one is popped.
   bool _saveSuccess = false;
+  /// Local preview of the photo just picked, shown until the provider holds the saved avatar.
   File? _pickedImageFile;
+  /// Base64 data of the picked photo, waiting to be uploaded.
   String? _pickedImageBase64;
+  /// Picker used to choose a new profile photo from the camera or gallery.
   final ImagePicker _picker = ImagePicker();
 
-  /// Removed local connectivity tracking; we rely on ProfileProvider.hasInternet
+  // Removed local connectivity tracking; we rely on ProfileProvider.hasInternet
 
   /// Form key for validation
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
@@ -64,6 +80,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     return size * scale;
   }
 
+  /// Fills the controllers from the provider and loads the related company after the first frame.
   @override
   void initState() {
     super.initState();
@@ -73,19 +90,20 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     });
   }
 
+  /// Re-syncs the controllers with the provider's data, but only while not editing so typed text is never overwritten.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    /// This fires on ANY inherited-widget change this widget depends on —
-    /// not just when the profile data changes. Because build() reads
-    /// MediaQuery (via _rs()), moving focus from one field to another
-    /// (which shifts the keyboard's viewInsets) also triggers this. While
-    /// editing, blindly re-syncing every controller from provider.userData
-    /// here overwrote whatever the user had just typed in the field they
-    /// were leaving with the old server value — every "type in one field,
-    /// tap into the next" was silently reverting the previous field. Only
-    /// resync while the user isn't actively editing.
+    // This fires on ANY inherited-widget change this widget depends on —
+    // not just when the profile data changes. Because build() reads
+    // MediaQuery (via _rs()), moving focus from one field to another
+    // (which shifts the keyboard's viewInsets) also triggers this. While
+    // editing, blindly re-syncing every controller from provider.userData
+    // here overwrote whatever the user had just typed in the field they
+    // were leaving with the old server value — every "type in one field,
+    // tap into the next" was silently reverting the previous field. Only
+    // resync while the user isn't actively editing.
     if (mounted && !_isEditMode) {
       _updateControllers();
     }
@@ -102,8 +120,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     super.dispose();
   }
 
-  ///Connectivity is managed by ProfileProvider.hasInternet
+  //Connectivity is managed by ProfileProvider.hasInternet
 
+  /// Converts an Odoo field value to editable text; `null`, `false` and empty values become an empty string.
   String _normalizeForEdit(dynamic value) {
     if (value == null) return '';
     if (value is bool) return value ? 'true' : '';
@@ -113,6 +132,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     return s;
   }
 
+  /// Copies the provider's current profile values into the text controllers.
   void _updateControllers() {
     final provider = context.read<ProfileProvider>();
     final userData = provider.userData;
@@ -126,6 +146,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Loads the partner's related company (`parent_id`) and stores its id and name for display.
   Future<void> _loadRelatedCompany() async {
     final provider = context.read<ProfileProvider>();
     final company = await provider.loadRelatedCompany();
@@ -137,11 +158,13 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Discards the edits by restoring the controllers from the provider and leaves edit mode.
   void _cancelEdit() {
     _updateControllers();
     setState(() => _isEditMode = false);
   }
 
+  /// Picks a photo from [source], downscales it, uploads it via [_saveImage] and reports the outcome in a snackbar.
   Future<void> _pickImageFromSource(ImageSource source) async {
     try {
       final picked = await _picker.pickImage(
@@ -171,10 +194,12 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Opens the camera/gallery chooser, which continues in [_pickImageFromSource].
   void _showImageSourceActionSheet() {
     showImageSourceActionSheet(context, onSourceSelected: _pickImageFromSource);
   }
 
+  /// Uploads the picked photo through the provider behind a loading dialog and clears the local preview on success.
   Future<void> _saveImage() async {
     if (_pickedImageBase64 == null || !mounted) return;
 
@@ -184,9 +209,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
       final provider = context.read<ProfileProvider>();
       await provider.updateProfileImage(_pickedImageBase64!);
 
-      /// Drop the raw local-file preview now that the provider holds the
-      /// sanitized avatar bytes, so the UI shows the same clean image the
-      /// rest of the app displays instead of the unsanitized picked file.
+      // Drop the raw local-file preview now that the provider holds the
+      // sanitized avatar bytes, so the UI shows the same clean image the
+      // rest of the app displays instead of the unsanitized picked file.
       if (mounted) setState(() => _pickedImageFile = null);
     } catch (e) {
       if (mounted) {
@@ -201,6 +226,13 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Validates the form and saves every changed field.
+  ///
+  /// Changes are split by target model: `res.users` (name, email, work phone,
+  /// job title where supported) and `res.partner` (phone, mobile, website,
+  /// function). On servers where `res.users.job_title` is not writable (Odoo 19) the
+  /// job title is additionally written straight to the employee as a best effort.
+  /// Shows a loading dialog while saving and a success or error snackbar after.
   Future<void> _saveAllChanges() async {
     if (!_formKey.currentState!.validate()) {
       CustomSnackbar.showError(
@@ -222,9 +254,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
 
       final userUpdates = <String, dynamic>{};
       final partnerUpdates = <String, dynamic>{};
-      /// Set only when job_title can't be written through `res.users`
-      /// (Odoo 19) and needs the narrow, best-effort direct-to-hr.employee
-      /// fallback instead -- see `ProfileProvider.canWriteEmployeeJobTitle`.
+      // Set only when job_title can't be written through `res.users`
+      // (Odoo 19) and needs the narrow, best-effort direct-to-hr.employee
+      // fallback instead -- see `ProfileProvider.canWriteEmployeeJobTitle`.
       String? jobTitleForEmployeeFallback;
 
       if (_nameController.text.trim() != _normalizeForEdit(userData['name'])) {
@@ -238,23 +270,23 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           _normalizeForEdit(userData['phone'])) {
         final newPhone = _phoneController.text.trim();
         partnerUpdates['phone'] = newPhone;
-        /// On HR-enabled servers, "Phone" also displays hr.employee.work_phone
-        /// (via the related res.users.work_phone field, which stays
-        /// writable there on every supported version). Writing only the
-        /// Contact's phone leaves that separate field -- and therefore the
-        /// Employees app card -- unchanged, so mirror the edit there too.
+        // On HR-enabled servers, "Phone" also displays hr.employee.work_phone
+        // (via the related res.users.work_phone field, which stays
+        // writable there on every supported version). Writing only the
+        // Contact's phone leaves that separate field -- and therefore the
+        // Employees app card -- unchanged, so mirror the edit there too.
         if (provider.hasWorkPhoneField) {
           userUpdates['work_phone'] = newPhone;
         }
       }
 
-      /// Skip entirely on servers with no mobile field (Odoo 19) — the
-      /// input isn't even shown there, and including the key would only
-      /// risk it reaching a write payload.
+      // Skip entirely on servers with no mobile field (Odoo 19) — the
+      // input isn't even shown there, and including the key would only
+      // risk it reaching a write payload.
       if (!provider.serverHasNoMobileField &&
           _mobileController.text.trim() !=
               _normalizeForEdit(userData['mobile'])) {
-        /// Correct mapping: Work Mobile -> res.partner.mobile
+        // Correct mapping: Work Mobile -> res.partner.mobile
         partnerUpdates['mobile'] = _mobileController.text.trim();
       }
       if (_websiteController.text.trim() !=
@@ -265,18 +297,18 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           _normalizeForEdit(userData['function'])) {
         final newFunction = _functionController.text.trim();
         partnerUpdates['function'] = newFunction;
-        /// Same reasoning as work_phone above: hr.employee.job_title is a
-        /// separate field from res.partner.function, and is what the
-        /// Employees app card actually shows.
+        // Same reasoning as work_phone above: hr.employee.job_title is a
+        // separate field from res.partner.function, and is what the
+        // Employees app card actually shows.
         if (provider.hasJobTitleField) {
           if (provider.jobTitleWritableViaUsers) {
-            /// Normal path (17/18): res.users.job_title has a working
-            /// inverse, so it travels in the same write as name/email.
+            // Normal path (17/18): res.users.job_title has a working
+            // inverse, so it travels in the same write as name/email.
             userUpdates['job_title'] = newFunction;
           } else if (provider.canWriteEmployeeJobTitle) {
-            /// Odoo 19 fallback: res.users.job_title can't carry the
-            /// write there, so this is applied separately, straight to
-            /// hr.employee, best-effort (HR-officer accounts only).
+            // Odoo 19 fallback: res.users.job_title can't carry the
+            // write there, so this is applied separately, straight to
+            // hr.employee, best-effort (HR-officer accounts only).
             jobTitleForEmployeeFallback = newFunction;
           }
         }
@@ -303,13 +335,13 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     } finally {
       if (!mounted) return;
 
-      /// FIRST close loading dialog
+      // FIRST close loading dialog
       if (_isShowingLoadingDialog) {
         _isShowingLoadingDialog = false;
         Navigator.of(context).pop();
       }
 
-      /// THEN show snackbar
+      // THEN show snackbar
       if (isSuccess) {
         if (HapticsService.isSupported) {
           await HapticsService.success();
@@ -326,6 +358,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Handles leaving the screen, asking for confirmation first when there are unsaved edits; pops with [_saveSuccess].
   Future<void> _handleBack() async {
     if (_isEditMode && _hasUnsavedChanges()) {
       final shouldPop = await _showUnsavedChangesDialog();
@@ -339,6 +372,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Returns whether any editable field differs from the provider's data (the mobile field is ignored when the server has none).
   bool _hasUnsavedChanges() {
     final provider = context.read<ProfileProvider>();
     final userData = provider.userData;
@@ -347,8 +381,8 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     return _nameController.text.trim() != _normalizeForEdit(userData['name']) ||
         _emailController.text.trim() != _normalizeForEdit(userData['email']) ||
         _phoneController.text.trim() != _normalizeForEdit(userData['phone']) ||
-        /// Ignored when the field doesn't exist server-side (Odoo 19), so a
-        /// hidden input can't raise a phantom "discard changes?" prompt.
+        // Ignored when the field doesn't exist server-side (Odoo 19), so a
+        // hidden input can't raise a phantom "discard changes?" prompt.
         (!provider.serverHasNoMobileField &&
             _mobileController.text.trim() !=
                 _normalizeForEdit(userData['mobile'])) ||
@@ -358,6 +392,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
             _normalizeForEdit(userData['function']);
   }
 
+  /// Asks whether to discard unsaved changes; returns true when the user chooses to discard.
   Future<bool> _showUnsavedChangesDialog() async {
     final result = await ConfirmDiscardDialog.show(
       context,
@@ -370,6 +405,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     return result ?? false;
   }
 
+  /// Shows the blocking loading dialog with [message], unless one is already showing.
   void _showLoadingDialog(BuildContext context, String message) {
     if (_isShowingLoadingDialog || !mounted) return;
     _isShowingLoadingDialog = true;
@@ -399,7 +435,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
               : const Color(0xFF1E88E5).withOpacity(0.1),
           shape: BoxShape.circle,
         ),
-        child: LoadingAnimationWidget.fourRotatingDots(
+        child: LoadingAnimationWidget.staggeredDotsWave(
           color: isDark ? Colors.white : const Color(0xFF1E88E5),
           size: 32,
         ),
@@ -407,6 +443,11 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Opens a dialog to edit the street, city, ZIP, country and state.
+  ///
+  /// The states for an already selected country are loaded before the dialog is
+  /// shown. On save the address is written through the provider behind a loading
+  /// dialog.
   void _showEditAddressDialog() {
     final provider = context.read<ProfileProvider>();
     final userData = provider.userData;
@@ -441,19 +482,19 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
         ? userData['state_id'][0] as int
         : null;
 
-    /// Prime the states list for an address that already has a country set,
-    /// so its State dropdown isn't empty the moment the dialog opens.
-    ///
-    /// This used to live inside StatefulBuilder's own builder below, run on
-    /// every build. loadStates() sets a loading flag and calls
-    /// notifyListeners() as its very first statement, and ProfileProvider is
-    /// an ancestor of this dialog (via context.read above) that was
-    /// mid-rebuild at that exact moment -- triggering "setState() or
-    /// markNeedsBuild() called during build", which corrupted the widget
-    /// tree badly enough to cascade into everything downstream (disposed
-    /// TextEditingControllers, duplicate GlobalKeys, a snackbar looked up on
-    /// a deactivated widget). Calling it once here, before the dialog is
-    /// even shown -- not from inside anyone's build -- avoids all of that.
+    // Prime the states list for an address that already has a country set,
+    // so its State dropdown isn't empty the moment the dialog opens.
+    //
+    // This used to live inside StatefulBuilder's own builder below, run on
+    // every build. loadStates() sets a loading flag and calls
+    // notifyListeners() as its very first statement, and ProfileProvider is
+    // an ancestor of this dialog (via context.read above) that was
+    // mid-rebuild at that exact moment -- triggering "setState() or
+    // markNeedsBuild() called during build", which corrupted the widget
+    // tree badly enough to cascade into everything downstream (disposed
+    // TextEditingControllers, duplicate GlobalKeys, a snackbar looked up on
+    // a deactivated widget). Calling it once here, before the dialog is
+    // even shown -- not from inside anyone's build -- avoids all of that.
     if (selectedCountryId != null &&
         provider.states.isEmpty &&
         !provider.isLoadingStates) {
@@ -554,18 +595,18 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
               TextButton(
                 onPressed: () {
                   Navigator.pop(context);
-                  /// Not disposed here: the dialog's own closing
-                  /// (fade/scale) transition keeps animating this route's
-                  /// TextFormFields, and therefore their controllers, for a
-                  /// few more frames after pop() returns -- disposing
-                  /// synchronously raced that animation and intermittently
-                  /// threw "A TextEditingController was used after being
-                  /// disposed" while it closed. These are plain local
-                  /// controllers with no State.dispose() of their own to
-                  /// hook into, so leaving them to the garbage collector
-                  /// once the dialog is gone is the standard, safe
-                  /// trade-off for a controller this short-lived and
-                  /// infrequently created.
+                  // Not disposed here: the dialog's own closing
+                  // (fade/scale) transition keeps animating this route's
+                  // TextFormFields, and therefore their controllers, for a
+                  // few more frames after pop() returns -- disposing
+                  // synchronously raced that animation and intermittently
+                  // threw "A TextEditingController was used after being
+                  // disposed" while it closed. These are plain local
+                  // controllers with no State.dispose() of their own to
+                  // hook into, so leaving them to the garbage collector
+                  // once the dialog is gone is the standard, safe
+                  // trade-off for a controller this short-lived and
+                  // infrequently created.
                 },
                 style: TextButton.styleFrom(
                   foregroundColor: isDark ? Colors.grey[400] : Colors.grey[700],
@@ -609,10 +650,10 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                   final navigator = Navigator.of(context);
                   navigator.pop();
 
-                  /// See the Cancel button above: not disposed here for the
-                  /// same reason -- the closing dialog's own transition
-                  /// still needs these controllers alive for a few more
-                  /// frames.
+                  // See the Cancel button above: not disposed here for the
+                  // same reason -- the closing dialog's own transition
+                  // still needs these controllers alive for a few more
+                  // frames.
 
                   _showLoadingDialog(context, 'Updating Address');
                   try {
@@ -660,6 +701,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the country dropdown for the address dialog; [onChanged] receives the selected country id (or null).
   Widget _buildCountryDropdown({
     required int? selectedCountryId,
     required List<Map<String, dynamic>> countries,
@@ -710,6 +752,10 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the state dropdown for the address dialog.
+  ///
+  /// It is disabled until a country is chosen; [onChanged] receives the selected
+  /// state id (or null).
   Widget _buildStateDropdown({
     required int? selectedStateId,
     required List<Map<String, dynamic>> states,
@@ -772,6 +818,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Opens a searchable dialog of company partners to choose the user's related company, then saves the selection.
   Future<void> _showRelatedCompanyPicker() async {
     final provider = context.read<ProfileProvider>();
     final userData = provider.userData;
@@ -839,13 +886,13 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
               content: SizedBox(
                 width: 420,
 
-                /// The search field + the 320px list below it can exceed
-                /// the space left once the on-screen keyboard opens for
-                /// the search field itself -- AlertDialog doesn't shrink
-                /// or scroll its content on its own, so that used to
-                /// overflow ("RenderFlex overflowed... bottom") instead of
-                /// just scrolling out of view like the rest of the dialog
-                /// still fitting.
+                // The search field + the 320px list below it can exceed
+                // the space left once the on-screen keyboard opens for
+                // the search field itself -- AlertDialog doesn't shrink
+                // or scroll its content on its own, so that used to
+                // overflow ("RenderFlex overflowed... bottom") instead of
+                // just scrolling out of view like the rest of the dialog
+                // still fitting.
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -869,12 +916,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                         width: double.infinity,
                         child: loading
                             ? Center(
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    theme.primaryColor,
-                                  ),
-                                ),
+                                child: MoboLoader(color: theme.primaryColor),
                               )
                             : companies.isEmpty
                             ? Center(
@@ -957,6 +999,12 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     });
   }
 
+  /// Builds one labelled profile field.
+  ///
+  /// Shows an editable input in edit mode (when a [controller] is given and the
+  /// field is not [disabled]); otherwise a read-only row, optionally tappable via
+  /// [onEdit] or explaining it cannot be modified when [showNonEditableMessage]
+  /// is set.
   Widget _buildCustomTextField(
     BuildContext context,
     String labelText,
@@ -1010,6 +1058,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the read-only row for a field, showing "Not set" in italics when the value is empty.
   Widget _buildDisplayField(
     BuildContext context,
     String displayValue,
@@ -1074,6 +1123,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the text input row for a field, with a focus-coloured border and an inline validation message.
   Widget _buildEditableField(
     BuildContext context,
     TextEditingController controller,
@@ -1173,6 +1223,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Returns the icon for the field named [labelText], defaulting to the user icon.
   List<List<dynamic>> _getIconForField(String labelText) {
     switch (labelText.toLowerCase()) {
       case 'full name':
@@ -1192,6 +1243,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Returns the validator for the field named [labelText] (name required, email and website format), or null when it has none.
   String? Function(String?)? _getValidatorForField(String labelText) {
     switch (labelText.toLowerCase()) {
       case 'full name':
@@ -1226,6 +1278,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     }
   }
 
+  /// Builds the validation message shown under a field, updating live as the text in [controller] changes.
   Widget _buildErrorMessage(
     TextEditingController controller,
     String labelText,
@@ -1252,6 +1305,11 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the avatar with its name below.
+  ///
+  /// Shows the just-picked photo if any, otherwise the saved avatar or initials.
+  /// Tapping opens the full-size image; in edit mode a camera button lets the user
+  /// change it.
   Widget _buildProfileImageSection(
     BuildContext context,
     bool isDark,
@@ -1270,8 +1328,8 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
         ),
       );
     } else {
-      /// Shimmer while the photo decodes or a new one is being saved; the
-      /// initials when there is none (or it can't be decoded).
+      // Shimmer while the photo decodes or a new one is being saved; the
+      // initials when there is none (or it can't be decoded).
       photoWidget = ProfileAvatar(
         bytes: userAvatar,
         name: userName,
@@ -1378,14 +1436,17 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     );
   }
 
+  /// Builds the screen: the app bar with Sync, Cancel and Edit/Save actions, an offline notice and the profile form.
+  ///
+  /// Back navigation is intercepted to confirm discarding unsaved changes.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    /// Allow editing while offline; provider will queue updates for sync
+    // Allow editing while offline; provider will queue updates for sync
     final bool isEditingDisabled = false;
 
-    /// Use class-level _rs(context, size) for responsive text
+    // Use class-level _rs(context, size) for responsive text
 
     return PopScope(
       canPop: false,
@@ -1414,7 +1475,7 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
             ),
           ),
           actions: [
-            /// Pending sync action (visible when there are queued updates)
+            // Pending sync action (visible when there are queued updates)
             Consumer<ProfileProvider>(
               builder: (context, provider, _) {
                 if (!provider.hasPendingUpdates) return const SizedBox.shrink();
@@ -1425,12 +1486,12 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                           await provider.processPendingUpdates();
                           if (!mounted) return;
 
-                          /// processPendingUpdates() only clears a pending
-                          /// entry once its write actually succeeds on the
-                          /// server (see ProfileProvider), so this
-                          /// correctly reflects whether the sync really
-                          /// went through instead of assuming success
-                          /// unconditionally.
+                          // processPendingUpdates() only clears a pending
+                          // entry once its write actually succeeds on the
+                          // server (see ProfileProvider), so this
+                          // correctly reflects whether the sync really
+                          // went through instead of assuming success
+                          // unconditionally.
                           if (provider.hasPendingUpdates) {
                             CustomSnackbar.showError(
                               context,
@@ -1512,10 +1573,10 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
         backgroundColor: isDark ? Colors.grey[900]! : Colors.white,
         body: SafeArea(top: false, child: Consumer<ProfileProvider>(
           builder: (context, provider, child) {
-            /// Prefer cached data; avoid shimmer when offline
+            // Prefer cached data; avoid shimmer when offline
             if (provider.userData == null) {
               if (!provider.hasInternet) {
-                /// Offline: no shimmer, show friendly offline placeholder
+                // Offline: no shimmer, show friendly offline placeholder
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24.0),
@@ -1656,13 +1717,13 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                               keyboardType: TextInputType.phone,
                             ),
 
-                            /// Odoo 19 dropped `mobile` from res.partner (17
-                            /// and 18 still have it). Showing an editable
-                            /// Mobile box on a server that has no such
-                            /// field just loses whatever the user types —
-                            /// it can't be written, so it reverts on the
-                            /// next refresh. Hide it instead, which is what
-                            /// Odoo 19's own form does.
+                            // Odoo 19 dropped `mobile` from res.partner (17
+                            // and 18 still have it). Showing an editable
+                            // Mobile box on a server that has no such
+                            // field just loses whatever the user types —
+                            // it can't be written, so it reverts on the
+                            // next refresh. Hide it instead, which is what
+                            // Odoo 19's own form does.
                             if (!provider.serverHasNoMobileField) ...[
                               const SizedBox(height: 16),
                               _buildCustomTextField(
@@ -1694,8 +1755,8 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                               disabled: isEditingDisabled,
                               controller: _functionController,
                             ),
-                            /// Odoo 17 hides this field entirely rather
-                            /// than showing it read-only.
+                            // Odoo 17 hides this field entirely rather
+                            // than showing it read-only.
                             if (!provider.isOdoo17) ...[
                               const SizedBox(height: 16),
                               _buildCustomTextField(

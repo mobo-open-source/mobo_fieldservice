@@ -24,6 +24,7 @@ class MoboSectionCard extends StatelessWidget {
     this.trailing,
   });
 
+  /// Builds the rounded, softly shadowed card: title row, divider and body.
   @override
   Widget build(BuildContext context) {
     return Container(

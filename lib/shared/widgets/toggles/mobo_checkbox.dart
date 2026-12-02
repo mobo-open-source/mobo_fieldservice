@@ -24,6 +24,7 @@ class MoboCheckbox extends StatefulWidget {
   /// default `AppColors.primary` — for lists that use a neutral/muted
   /// border until checked rather than always showing the primary color.
   final Color? uncheckedBorderColor;
+  /// Width of the box outline in logical pixels.
   final double borderWidth;
 
   const MoboCheckbox({
@@ -42,10 +43,14 @@ class MoboCheckbox extends StatefulWidget {
   State<MoboCheckbox> createState() => _MoboCheckboxState();
 }
 
+/// State for [MoboCheckbox]; tracks hover and animates the check mark.
 class _MoboCheckboxState extends State<MoboCheckbox>
     with SingleTickerProviderStateMixin {
+  /// Whether a mouse pointer is over the box (tints an unchecked box on desktop/web).
   bool _hovering = false;
+  /// Drives the check mark; 1.0 when checked, 0.0 otherwise.
   late final AnimationController _ctrl;
+  /// Overshooting scale curve applied to the check icon.
   late final Animation<double> _scale;
 
   @override
@@ -59,6 +64,7 @@ class _MoboCheckboxState extends State<MoboCheckbox>
     _scale = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack);
   }
 
+  /// Animates the check mark in when [MoboCheckbox.value] becomes true, and out otherwise.
   @override
   void didUpdateWidget(MoboCheckbox old) {
     super.didUpdateWidget(old);
@@ -75,6 +81,7 @@ class _MoboCheckboxState extends State<MoboCheckbox>
     super.dispose();
   }
 
+  /// Outline colour: the disabled override when disabled, the unchecked override while unchecked, otherwise the brand colour.
   Color get _borderColor {
     if (widget.onChanged == null) {
       return widget.disabledBorderColor ?? Colors.grey.shade400;
@@ -85,6 +92,9 @@ class _MoboCheckboxState extends State<MoboCheckbox>
     return AppColors.primary;
   }
 
+  /// Fill colour: brand colour when checked or indeterminate, a light tint on hover, otherwise transparent.
+  ///
+  /// When disabled, an unchecked box stays transparent and others use the disabled fill.
   Color get _fillColor {
     if (widget.onChanged == null) {
       if (widget.value == false) return Colors.transparent;
@@ -97,6 +107,7 @@ class _MoboCheckboxState extends State<MoboCheckbox>
     return Colors.transparent;
   }
 
+  /// Builds the box; tapping reports the inverted state (an indeterminate box becomes checked).
   @override
   Widget build(BuildContext context) {
     final isDisabled = widget.onChanged == null;

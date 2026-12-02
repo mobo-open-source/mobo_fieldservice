@@ -143,10 +143,58 @@ void main() {
       expect(entry.groupKey(TimesheetGroupBy.task), 'Fix Boiler');
     });
 
-    test('groupKey by task returns "No Task" when taskName empty', () {
+    test('groupKey by task returns "None" when there is no task (web label)',
+        () {
       final map = baseTimesheetMap()..['task_id'] = false;
       final entry = TimesheetEntry.fromMap(map);
-      expect(entry.groupKey(TimesheetGroupBy.task), 'No Task');
+      expect(entry.groupKey(TimesheetGroupBy.task), 'None');
+    });
+
+    test('Odoo 20: a line logged on a shift keeps the shift apart from the '
+        'task, so it groups under "None"', () {
+      final map = baseTimesheetMap()
+        ..['task_id'] = false
+        ..['planning_slot_id'] = [
+          9,
+          'Acme Corporation, Douglas Fletcher (Pleasant Hill) - Electrician 💬',
+        ];
+      final entry = TimesheetEntry.fromMap(map);
+      expect(entry.taskName, '');
+      expect(
+        entry.shiftName,
+        'Acme Corporation, Douglas Fletcher (Pleasant Hill) - Electrician',
+      );
+      expect(entry.groupKey(TimesheetGroupBy.task), 'None');
+
+      final withTask = TimesheetEntry.fromMap(
+        baseTimesheetMap()..['planning_slot_id'] = [9, 'Shift'],
+      );
+      expect(withTask.groupKey(TimesheetGroupBy.task), 'Fix Boiler');
+    });
+
+    test('the card names an entry by its task, else leaves it blank',
+        () {
+      final onTask = TimesheetEntry.fromMap(
+        baseTimesheetMap()..['planning_slot_id'] = [9, 'Acme, Tom - Plumber'],
+      );
+      expect(onTask.title, 'Fix Boiler');
+      expect(onTask.shiftLine, 'Acme, Tom - Plumber',
+          reason: 'which shift of the task it was logged on');
+
+      final onShift = TimesheetEntry.fromMap(
+        baseTimesheetMap()
+          ..['task_id'] = false
+          ..['planning_slot_id'] = [9, 'Acme, Tom - Plumber 💬'],
+      );
+      expect(onShift.title, isEmpty, reason: 'no task: blank');
+      expect(onShift.shiftLine, isEmpty, reason: 'no shift name instead');
+
+      // Odoo 17-19: no shift, so no task stays blank.
+      final noTask = TimesheetEntry.fromMap(
+        baseTimesheetMap()..['task_id'] = false,
+      );
+      expect(noTask.title, isEmpty);
+      expect(noTask.shiftLine, isEmpty);
     });
 
     test('groupKey by day returns YYYY-MM-DD', () {

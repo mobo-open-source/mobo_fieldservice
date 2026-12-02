@@ -7,9 +7,13 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 /// button. Only the shell was duplicated across the three; the actual form
 /// fields differ per feature and stay with each caller as [child].
 class TaskFormSheetShell extends StatelessWidget {
+  /// Whether to render with the dark-theme colours.
   final bool isDark;
+  /// Title shown in the header row.
   final String title;
+  /// Optional single-line caption shown under the title.
   final String? subtitle;
+  /// The form content shown below the header.
   final Widget child;
 
   /// The three original call sites differed slightly in a few exact
@@ -23,6 +27,10 @@ class TaskFormSheetShell extends StatelessWidget {
   final double spacingAfterTitleRow;
   final double topPadding;
 
+  /// False drops the grey circle behind the close icon (icon only).
+  final bool filledCloseButton;
+
+  /// Creates the shell; the optional style overrides default to the common convention.
   const TaskFormSheetShell({
     super.key,
     required this.isDark,
@@ -34,6 +42,7 @@ class TaskFormSheetShell extends StatelessWidget {
     this.closeIconColor,
     this.spacingAfterTitleRow = 20,
     this.topPadding = 16,
+    this.filledCloseButton = true,
   });
 
   @override
@@ -101,7 +110,9 @@ class TaskFormSheetShell extends StatelessWidget {
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.white12 : Colors.grey.shade100,
+                          color: filledCloseButton
+                              ? (isDark ? Colors.white12 : Colors.grey.shade100)
+                              : Colors.transparent,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(

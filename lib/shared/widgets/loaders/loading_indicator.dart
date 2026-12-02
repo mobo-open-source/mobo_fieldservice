@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'loading_widget.dart';
 
+/// Centered staggered-dots loader with an optional [message] underneath.
 class LoadingIndicator extends StatelessWidget {
   final String? message;
   final Color? color;
@@ -14,6 +15,7 @@ class LoadingIndicator extends StatelessWidget {
     this.size = 40,
   });
 
+  /// Builds the centred loader and, when given, the message below it.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -45,11 +47,14 @@ class LoadingIndicator extends StatelessWidget {
   }
 }
 
+/// Compact (20px) staggered-dots loader for inline use, e.g. inside buttons
+/// or list footers.
 class SmallLoadingIndicator extends StatelessWidget {
   final Color? color;
 
   const SmallLoadingIndicator({super.key, this.color});
 
+  /// Builds the small loader, defaulting to the theme's primary colour.
   @override
   Widget build(BuildContext context) {
     return LoadingWidget(

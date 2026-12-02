@@ -5,6 +5,9 @@ import 'package:image_picker/image_picker.dart';
 /// "Take Photo" / "Choose from Gallery" bottom sheet — pulled out of two
 /// near-identical copies (profile screen, profile detail screen) that
 /// differed only in cosmetic background-color sourcing.
+///
+/// Selecting an option closes the sheet and then calls [onSourceSelected] with
+/// the matching [ImageSource] (camera or gallery).
 void showImageSourceActionSheet(
   BuildContext context, {
   required Future<void> Function(ImageSource source) onSourceSelected,

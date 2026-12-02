@@ -10,9 +10,13 @@ import '../../../core/const/app_colors.dart';
 /// a 60px header avatar, a 120px profile-page avatar, ...) can drop this
 /// in without also hand-tuning a font size.
 class InitialsAvatar extends StatelessWidget {
+  /// Name the initials are derived from.
   final String? name;
+  /// Diameter of the circle; the font size is 40% of it.
   final double diameter;
+  /// Circle colour; defaults to [AppColors.statusBlue].
   final Color? background;
+  /// Colour of the initials.
   final Color foreground;
 
   const InitialsAvatar({
@@ -33,6 +37,7 @@ class InitialsAvatar extends StatelessWidget {
     return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
   }
 
+  /// Builds the circle with the initials of [name].
   @override
   Widget build(BuildContext context) {
     return Container(

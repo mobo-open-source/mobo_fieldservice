@@ -17,6 +17,7 @@ const int _kMaxHours = 999999;
 /// Used everywhere in the app that logs/edits a duration in hours (Add
 /// Timesheet, Edit Timesheet, task timesheet entries, etc.) so the
 /// interaction is identical across screens.
+/// Entry point for the shared duration picker bottom sheet; see [pickHours].
 class DurationPickerSheet {
   DurationPickerSheet._();
 
@@ -40,6 +41,8 @@ class DurationPickerSheet {
   }
 }
 
+/// Bottom sheet content of [DurationPickerSheet]: the wheel / custom toggle,
+/// the hour and minute inputs and the Cancel / OK buttons.
 class _DurationPickerSheetWidget extends StatefulWidget {
   final int initialHour;
   final int initialMinute;
@@ -51,6 +54,8 @@ class _DurationPickerSheetWidget extends StatefulWidget {
     required this.isDark,
   });
 
+  /// Shows the sheet as a modal bottom sheet and returns the chosen
+  /// (hours, minutes) pair, or null if it was dismissed or cancelled.
   static Future<(int, int)?> show(
     BuildContext context, {
     required int initialHour,
@@ -75,6 +80,8 @@ class _DurationPickerSheetWidget extends StatefulWidget {
       _DurationPickerSheetWidgetState();
 }
 
+/// State of the picker sheet; holds the selected hour and minute and the
+/// controllers for both entry modes.
 class _DurationPickerSheetWidgetState
     extends State<_DurationPickerSheetWidget> {
   static const _wheelHeight = 180.0;
@@ -104,6 +111,8 @@ class _DurationPickerSheetWidgetState
   final _hourFocus = FocusNode();
   final _minuteFocus = FocusNode();
 
+  /// Rebuilds when either custom field gains or loses focus so its border can
+  /// highlight.
   @override
   void initState() {
     super.initState();
@@ -111,6 +120,7 @@ class _DurationPickerSheetWidgetState
     _minuteFocus.addListener(() => setState(() {}));
   }
 
+  /// Disposes the wheel and text controllers and focus nodes.
   @override
   void dispose() {
     _hourCtrl.dispose();
@@ -122,6 +132,10 @@ class _DurationPickerSheetWidgetState
     super.dispose();
   }
 
+  /// Switches between Wheel and Custom ([custom] true) entry.
+  ///
+  /// Entering Custom seeds the text fields from the wheels; leaving it commits
+  /// the typed values and moves the wheels to them.
   void _switchMode(bool custom) {
     if (_isCustomMode == custom) return;
     if (custom) {
@@ -146,6 +160,8 @@ class _DurationPickerSheetWidgetState
     setState(() => _isCustomMode = custom);
   }
 
+  /// Parses the typed hour and minute fields into [_hour] and [_minute],
+  /// clamping them to valid ranges and ignoring unparsable text.
   void _commitCustomFields() {
     final h = int.tryParse(_hourTextCtrl.text.trim());
     final m = int.tryParse(_minuteTextCtrl.text.trim());
@@ -153,6 +169,7 @@ class _DurationPickerSheetWidgetState
     if (m != null) _minute = m.clamp(0, 59);
   }
 
+  /// Decoration of the highlight box drawn behind the centre row of a wheel.
   BoxDecoration _selectionDecoration(bool isDark) => BoxDecoration(
         color: isDark ? AppColors.elevatedDark : AppColors.inputFillLight,
         borderRadius: BorderRadius.circular(10),
@@ -230,6 +247,8 @@ class _DurationPickerSheetWidgetState
     );
   }
 
+  /// Builds one segment of the Wheel / Custom toggle, fading its colours between
+  /// selected and unselected.
   Widget _modeToggleButton({
     required String label,
     required IconData icon,
@@ -274,6 +293,10 @@ class _DurationPickerSheetWidgetState
     );
   }
 
+  /// Builds one wheel column of [count] items.
+  ///
+  /// For the hour wheel ([isHours]) a [currentValue] above 50 (typed in Custom
+  /// mode) is shown on the last wheel item, since the wheel stops at 50.
   Widget _column({
     required FixedExtentScrollController wheelCtrl,
     required int count,
@@ -400,6 +423,9 @@ class _DurationPickerSheetWidgetState
     );
   }
 
+  /// Builds the sheet: drag handle, title, mode toggle, the wheels or custom
+  /// fields for the current mode, and the Cancel / OK buttons. OK pops the
+  /// (hours, minutes) pair.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;

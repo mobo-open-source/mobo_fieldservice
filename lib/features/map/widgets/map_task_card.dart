@@ -8,14 +8,25 @@ import '../../tasks/services/task_service.dart';
 import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import 'map_shared_widgets.dart';
 
-/// ── Single task bottom card ───────────────────────────────────────────────────
+// ── Single task bottom card ───────────────────────────────────────────────────
 
+/// Bottom card summarising one task of the selected pin.
+///
+/// Shows the stage, priority, name, customer, deadline and an approximate-location
+/// warning, with actions to open the task or start navigation. When shown inside
+/// [MapClusterSwiper] it also displays its position (e.g. "2 of 3").
 class MapSingleTaskCard extends StatefulWidget {
+  /// Task summarised by the card.
   final DashboardTask task;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when the close button is tapped.
   final VoidCallback onClose;
+  /// Called when navigation is requested and the task has usable coordinates; null disables the hand-off.
   final VoidCallback? onStartNavigation;
+  /// Zero-based position of this card within a swiper, if any.
   final int? index;
+  /// Number of cards in the swiper; the position badge shows only when greater than 1.
   final int? totalCount;
 
   const MapSingleTaskCard({
@@ -32,9 +43,16 @@ class MapSingleTaskCard extends StatefulWidget {
   State<MapSingleTaskCard> createState() => _MapSingleTaskCardState();
 }
 
+/// State for [MapSingleTaskCard]; tracks whether the full task is being fetched.
 class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
+  /// True while the full task is being fetched, which shows a loading state on the open button.
   bool _navLoading = false;
 
+  /// Validates the task's location before delegating to [MapSingleTaskCard.onStartNavigation].
+  ///
+  /// Shows a warning when the task has no location at all, and an info message
+  /// when it only has an address (no coordinates), since in-app routing needs
+  /// coordinates.
   void _startNavigation() {
     final hasLocation = (widget.task.partnerLat != 0.0 &&
             widget.task.partnerLng != 0.0) ||
@@ -51,6 +69,10 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
     widget.onStartNavigation?.call();
   }
 
+  /// Fetches the full task by id and opens its detail screen.
+  ///
+  /// Ignored while a fetch is already running; does nothing if the task could not
+  /// be loaded.
   Future<void> _openTask() async {
     if (_navLoading) return;
     setState(() => _navLoading = true);
@@ -67,7 +89,7 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
   Widget build(BuildContext context) {
     final task = widget.task;
     final isDark = widget.isDark;
-    final color = stageColor(task.stageName);
+    final color = stageColor(task.statusLabel);
     final cardBg = isDark ? AppColors.cardDark : Colors.white;
 
     return Container(
@@ -89,7 +111,7 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            /// Stage + priority + close row
+            // Stage + priority + close row
             Row(
               children: [
                 if (widget.index != null &&
@@ -114,8 +136,8 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                if (task.stageName.isNotEmpty)
-                  MapStageBadge(label: task.stageName, color: color),
+                if (task.statusLabel.isNotEmpty)
+                  MapStageBadge(label: task.statusLabel, color: color),
                 const SizedBox(width: 8),
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -131,20 +153,18 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
                   ),
                 ),
                 const Spacer(),
+                // Plain ✕, no filled circle; the whole 28px box is tappable.
                 GestureDetector(
                   onTap: widget.onClose,
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.white10
-                          : Colors.black.withValues(alpha: 0.06),
-                      shape: BoxShape.circle,
+                  behavior: HitTestBehavior.opaque,
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: isDark ? Colors.white60 : Colors.black54,
                     ),
-                    child: Icon(Icons.close_rounded,
-                        size: 15,
-                        color: isDark ? Colors.white54 : Colors.black45),
                   ),
                 ),
               ],
@@ -179,6 +199,14 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
                     isDark: isDark,
                     accent: isOverdue(task.deadline),
                   ),
+                // The pin only locates the town / postcode, not the door.
+                if (task.locationApproximate)
+                  MapInfoChip(
+                    icon: (size, color) => Icon(Icons.location_searching_rounded, size: size, color: color),
+                    text: 'Approximate location',
+                    isDark: isDark,
+                    accent: true,
+                  ),
               ],
             ),
             const SizedBox(height: 14),
@@ -202,12 +230,20 @@ class _MapSingleTaskCardState extends State<MapSingleTaskCard> {
   }
 }
 
-/// ── Cluster swiper (multiple tasks at same pin) ───────────────────────────────
+// ── Cluster swiper (multiple tasks at same pin) ───────────────────────────────
 
+/// Bottom sheet content for the tasks at the selected pin.
+///
+/// Shows a single [MapSingleTaskCard] for one task, or a horizontally swipeable
+/// page view of cards when several tasks share the location.
 class MapClusterSwiper extends StatefulWidget {
+  /// Tasks at the selected location.
   final List<DashboardTask> tasks;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when the close button of a card is tapped.
   final VoidCallback onClose;
+  /// Called with the task a user wants to navigate to; null disables the hand-off.
   final void Function(DashboardTask)? onStartNavigation;
 
   const MapClusterSwiper({
@@ -222,8 +258,11 @@ class MapClusterSwiper extends StatefulWidget {
   State<MapClusterSwiper> createState() => _MapClusterSwiperState();
 }
 
+/// State for [MapClusterSwiper]; tracks the visible page so the sheet can resize to fit it.
 class _MapClusterSwiperState extends State<MapClusterSwiper> {
+  /// Controller of the card page view.
   late final PageController _pageController;
+  /// Index of the page currently centred in the swiper.
   int _currentPage = 0;
 
   @override
@@ -240,12 +279,17 @@ class _MapClusterSwiperState extends State<MapClusterSwiper> {
     super.dispose();
   }
 
+  /// Updates [_currentPage] when the page view settles on a different page, triggering a resize.
   void _onPageChanged() {
     if (!mounted) return;
     final page = _pageController.page?.round() ?? 0;
     if (_currentPage != page) setState(() => _currentPage = page);
   }
 
+  /// Estimates the height of [task]'s card in logical pixels.
+  ///
+  /// The pager needs a fixed height, so this approximates it from the title length
+  /// and the number of info chips (each row of two chips adds one chip line).
   double _calculateCardHeight(DashboardTask task) {
     double height = 154.0;
 
@@ -259,6 +303,7 @@ class _MapClusterSwiperState extends State<MapClusterSwiper> {
     if (task.partnerName.isNotEmpty) chipCount++;
     if (task.deadline.isNotEmpty) chipCount++;
     if (task.partnerAddress.isNotEmpty) chipCount++;
+    if (task.locationApproximate) chipCount++;
     if (task.scheduledStart.isNotEmpty || task.scheduledEnd.isNotEmpty) chipCount += 2;
 
     if (chipCount <= 0) {

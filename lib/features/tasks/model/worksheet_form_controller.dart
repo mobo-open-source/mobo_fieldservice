@@ -5,6 +5,7 @@ import 'worksheet_field_model.dart';
 /// Field values are stored in [values] keyed by field name.
 /// Text-based fields also get a [TextEditingController] in [textControllers].
 class WorksheetFormController {
+  /// Metadata of the fields this form edits, in display order.
   final List<WorksheetFieldMeta> fields;
 
   /// Current form values. Types vary by field:
@@ -20,8 +21,12 @@ class WorksheetFormController {
   ///  - binary              → String (base64) or null
   final Map<String, dynamic> values = {};
 
+  /// Text controllers for the text-like fields (char, text, html, integer,
+  /// float), created lazily and kept in sync with [values].
   final Map<String, TextEditingController> textControllers = {};
 
+  /// Creates a controller for [fields]; call [loadFromRecord] or [loadDefaults] to
+  /// populate it.
   WorksheetFormController({required this.fields});
 
   /// Seed from a fetched Odoo record map.
@@ -64,7 +69,7 @@ class WorksheetFormController {
               : <int>[];
           out[f.name] = [[6, 0, ids]];
         case 'binary':
-          /// binary sent separately via _buildBinaryVals
+          // binary sent separately via _buildBinaryVals
           break;
         case 'integer':
           out[f.name] = v is int ? v : (int.tryParse(v?.toString() ?? '') ?? 0);
@@ -109,7 +114,7 @@ class WorksheetFormController {
         case 'binary':
           empty = v == null || v.toString().isEmpty;
         case 'boolean':
-          empty = v != true; /// required boolean must be checked (true)
+          empty = v != true; // required boolean must be checked (true)
         default:
           empty = v == null || v.toString().trim().isEmpty || v == false;
       }
@@ -118,6 +123,7 @@ class WorksheetFormController {
     return errors;
   }
 
+  /// Disposes every text controller and clears the map.
   void dispose() {
     for (final c in textControllers.values) {
       c.dispose();
@@ -125,8 +131,12 @@ class WorksheetFormController {
     textControllers.clear();
   }
 
-  /// helpers
+  // helpers
 
+  /// Converts a raw Odoo value for field [f] into the type the form stores.
+  ///
+  /// Odoo returns `false` for empty values, which becomes the field default;
+  /// HTML is flattened to plain text for editing.
   dynamic _coerce(WorksheetFieldMeta f, dynamic raw) {
     if (raw == false || raw == null) return _defaultFor(f);
     switch (f.type) {
@@ -149,6 +159,7 @@ class WorksheetFormController {
     }
   }
 
+  /// Matches a single HTML tag.
   static final _htmlTagRe = RegExp(r'<[^>]*>');
 
   /// Remove all HTML tags and decode basic entities for plain-text editing.
@@ -164,6 +175,7 @@ class WorksheetFormController {
         .trim();
   }
 
+  /// Returns the empty value for field [f]'s type (false, 0, 0.0, null, [] or '').
   dynamic _defaultFor(WorksheetFieldMeta f) {
     switch (f.type) {
       case 'boolean':  return false;
@@ -176,6 +188,9 @@ class WorksheetFormController {
     }
   }
 
+  /// Pushes the stored value of [f] into its text controller (creating it if
+  /// needed) and moves the caret to the end. Does nothing for non-text fields or
+  /// when the text is already identical.
   void _syncTextController(WorksheetFieldMeta f) {
     if (!_isTextBased(f.type)) return;
     final ctrl = textControllers.putIfAbsent(f.name, TextEditingController.new);
@@ -187,6 +202,7 @@ class WorksheetFormController {
     }
   }
 
+  /// Whether fields of [type] are edited through a [TextEditingController].
   bool _isTextBased(String type) =>
       type == 'char' || type == 'text' || type == 'html' ||
       type == 'integer' || type == 'float';

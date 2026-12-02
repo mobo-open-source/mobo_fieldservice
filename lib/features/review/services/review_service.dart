@@ -7,13 +7,21 @@ import 'package:flutter/material.dart';
 
 import '../widget/rating_dialog.dart';
 
+/// Decides when to ask the user to rate the app and handles the outcome.
+///
+/// Usage counters (app opens, significant events, first-open date) and cooldown
+/// state are persisted in `SharedPreferences`. A custom [CustomRatingDialog] is
+/// shown first; happy users are sent to the native in-app review flow and unhappy
+/// ones are offered an email feedback draft. Singleton.
 class ReviewService {
   static final ReviewService _instance = ReviewService._internal();
 
+  /// Returns the shared singleton instance.
   factory ReviewService() => _instance;
 
   ReviewService._internal();
 
+  /// Platform in-app review plugin (native Play / App Store prompt).
   final InAppReview _inAppReview = InAppReview.instance;
 
   /// Keys for SharedPreferences
@@ -29,12 +37,16 @@ class ReviewService {
   static const int _thresholdEvents = 5;
   static const int _thresholdDays = 5;
 
+  /// True once a review prompt has been triggered in this app session, so the
+  /// user is never asked twice per launch.
   bool _wasRequestedThisRun = false;
 
+  /// Records the first-open timestamp (once) and increments the persisted app-open
+  /// counter. Call once per app launch.
   Future<void> trackAppOpen() async {
     final prefs = await SharedPreferences.getInstance();
 
-    /// 1. First Open Date
+    // 1. First Open Date
     if (!prefs.containsKey(_keyFirstOpenDate)) {
       await prefs.setInt(
         _keyFirstOpenDate,
@@ -42,21 +54,29 @@ class ReviewService {
       );
     }
 
-    /// 2. Increment Open Count
+    // 2. Increment Open Count
     int currentOpens = prefs.getInt(_keyOpenCount) ?? 0;
     currentOpens++;
     await prefs.setInt(_keyOpenCount, currentOpens);
   }
 
+  /// Increments the persisted counter of significant user actions that count
+  /// towards triggering a review request.
   Future<void> trackSignificantEvent() async {
     final prefs = await SharedPreferences.getInstance();
 
-    /// Increment Event Count
+    // Increment Event Count
     int currentEvents = prefs.getInt(_keyEventCount) ?? 0;
     currentEvents++;
     await prefs.setInt(_keyEventCount, currentEvents);
   }
 
+  /// Shows the rating dialog if the user has not opted out and any usage threshold
+  /// is reached (opens, events or days since first open).
+  ///
+  /// If a prompt was shown before, a cooldown applies: 30 days normally, 180 days
+  /// after the user submitted low-rating feedback. Does nothing when the in-app
+  /// review API is unavailable or [context] is missing or unmounted.
   Future<void> _checkAndRequestReview(
       SharedPreferences prefs, [
         BuildContext? context,
@@ -70,19 +90,19 @@ class ReviewService {
     if (await _inAppReview.isAvailable()) {
       bool shouldRequest = false;
 
-      /// Criteria 1: Nth usage (open)
+      // Criteria 1: Nth usage (open)
       int openCount = prefs.getInt(_keyOpenCount) ?? 0;
       if (openCount >= _thresholdOpens) {
         shouldRequest = true;
       }
 
-      /// Criteria 2: Nth significant event
+      // Criteria 2: Nth significant event
       int eventCount = prefs.getInt(_keyEventCount) ?? 0;
       if (eventCount >= _thresholdEvents) {
         shouldRequest = true;
       }
 
-      /// Criteria 3: N days usage
+      // Criteria 3: N days usage
       int? firstOpenEpoch = prefs.getInt(_keyFirstOpenDate);
       if (firstOpenEpoch != null) {
         final firstOpenDate = DateTime.fromMillisecondsSinceEpoch(
@@ -130,7 +150,7 @@ class ReviewService {
   /// Force a review request. If the native dialog is suppressed by Google Play
   /// (due to quotas), it will fall back to opening the Store Listing directly.
   Future<void> forceRequestReview() async {
-    /// Show a small snackbar so the user knows the code is working
+    // Show a small snackbar so the user knows the code is working
     if (navigatorKey.currentContext != null) {
       CustomSnackbar.showInfo(
         navigatorKey.currentContext!,
@@ -141,7 +161,7 @@ class ReviewService {
     try {
       if (await _inAppReview.isAvailable()) {
         _wasRequestedThisRun = true;
-        /// Increase delay to 2.5 seconds to ensure stable activity transition
+        // Increase delay to 2.5 seconds to ensure stable activity transition
         await Future.delayed(const Duration(milliseconds: 2500));
         await _inAppReview.requestReview();
       } else {
@@ -164,7 +184,7 @@ class ReviewService {
     try {
       final Uri emailLaunchUri = Uri(
         scheme: 'mailto',
-        path: 'cybroplay@gmail.com', /// Updated support email
+        path: 'cybroplay@gmail.com', // Updated support email
         query: encodeQueryParameters(<String, String>{
           'subject':
           'Feedback for mobo Sales for Odoo (${rating.toInt()} Stars)',
@@ -179,6 +199,8 @@ class ReviewService {
     } catch (e) {}
   }
 
+  /// Percent-encodes [params] and joins them as `key=value` pairs separated by
+  /// `&`, suitable for a `mailto:` query string (spaces become `%20`, not `+`).
   String? encodeQueryParameters(Map<String, String> params) {
     return params.entries
         .map(

@@ -5,9 +5,13 @@ import '../model/task_filter.dart';
 import '../provider/task_provider.dart';
 import '../../../shared/widgets/sheets/filter_bottom_sheet.dart';
 
+/// Opens the task filter / group-by bottom sheet and applies the result to
+/// [TaskProvider].
 class TaskFilterSheet {
   TaskFilterSheet._();
 
+  /// Static filter sections (Status, Priority, Time); the Stage section is built
+  /// at runtime from the server stages and inserted after Status.
   static const _sections = <FilterSection<Object>>[
     FilterSection(title: 'Status', [
       (TaskFilterBy.openTasks, 'Open Tasks'),
@@ -29,6 +33,7 @@ class TaskFilterSheet {
     ]),
   ];
 
+  /// Group-by choices offered in the sheet.
   static const _groupByOptions = <GroupByOption<TaskGroupBy>>[
     GroupByOption(TaskGroupBy.none, 'None', 'Display as a simple list'),
     GroupByOption(TaskGroupBy.stage, 'Stage', 'Group tasks by their current stage'),
@@ -63,7 +68,7 @@ class TaskFilterSheet {
       groupByOptions: _groupByOptions,
       initialGroupBy: p.groupBy,
       onApply: (selected, groupBy) async {
-        p.setGroupBy(groupBy);
+        await p.setGroupBy(groupBy);
         await p.setFilters(
           selected.whereType<TaskFilterBy>().toSet(),
           stageNames: selected.whereType<String>().toSet(),

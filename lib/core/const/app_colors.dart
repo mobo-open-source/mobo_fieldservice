@@ -8,9 +8,13 @@ class AppColors {
   AppColors._();
 
   // ─── Brand ───────────────────────────────────────────────────────────────
+  /// Brand color used for the AppBar, primary buttons, links and selected states.
   static const Color primary          = Color(0xFFC03355);
+  /// Pale primary tint used as the background of tag chips and selected pills.
   static const Color primaryTint      = Color(0xFFFCE7EE);
+  /// Primary color at roughly 30% opacity, used for chip and tag borders.
   static const Color primaryBorder30  = Color(0x4DC03355);
+  /// Darker shade of the brand color.
   static const Color primaryDark      = Color(0xFFA02845);
 
   // ─── Surfaces — Light ────────────────────────────────────────────────────
@@ -87,7 +91,7 @@ class AppColors {
   static const Color activityTodayBg    = Color(0xFFFFF3CD);
 
   // ─── Task Stage Colors (fieldservice-specific) ────────────────────────────
-  static const Color taskInProgress   = Color(0xFF06B6D4);
+  static const Color taskInProgress   = Color(0xFF3B82F6); // blue, as the In Progress pill
   static const Color taskDone         = Color(0xFF22C55E);
   static const Color taskNew          = Color(0xFF3B82F6);
   static const Color taskPlanned      = Color(0xFFF59E0B);
@@ -124,16 +128,21 @@ class AppColors {
   static const Color buttonDisabledFg      = Color(0xFFFFFFFF); // white
 
   // ─── Convenience helpers ──────────────────────────────────────────────────
+  /// Returns the scaffold background for the given brightness.
   static Color scaffold(bool isDark)        => isDark ? scaffoldDark   : scaffoldLight;
+  /// Returns the card surface color for the given brightness.
   static Color card(bool isDark)            => isDark ? cardDark       : surfaceLight;
+  /// Returns the text-field fill color for the given brightness.
   static Color inputFill(bool isDark)       => isDark ? inputFillDark  : inputFillLight;
+  /// Returns the divider/hairline color for the given brightness.
   static Color divider(bool isDark)         => isDark ? dividerDark    : dividerLight;
+  /// Returns the background of a disabled button for the given brightness.
   static Color buttonDisabledBg(bool isDark) =>
       isDark ? buttonDisabledBgDark : buttonDisabledBgLight;
 }
 
-// Top-level aliases — existing files using bare `primaryColor` / `fillColor`
-// / `backgroundColor` / `whiteColor` / `blackColor` continue to compile.
+/// Top-level aliases — existing files using bare `primaryColor` / `fillColor`
+/// / `backgroundColor` / `whiteColor` / `blackColor` continue to compile.
 const Color primaryColor    = AppColors.primary;
 final Color whiteColor      = Colors.white;
 final Color backgroundColor = AppColors.scaffoldLight;

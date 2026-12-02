@@ -6,11 +6,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// What the user asked for by tapping the running-timer notification.
 class TimerNotificationIntent {
+  /// Id of the task the notification belongs to.
   final int taskId;
 
   /// 'open' (tapped the notification), 'stop' (Stop work) or 'finish'
   /// (Finish task).
   final String action;
+  /// Creates an intent for [taskId] with the given [action].
   const TimerNotificationIntent(this.taskId, this.action);
 }
 
@@ -23,13 +25,19 @@ class TimerNotificationIntent {
 /// both need a photo before the timesheet is saved.
 class TimerNotificationService {
   TimerNotificationService._();
+  /// Shared singleton instance.
   static final TimerNotificationService instance = TimerNotificationService._();
 
+  /// Android notification channel id for the running-timer notification.
   static const _channelId = 'active_timer';
+  /// Fixed id of the single running-timer notification, so updates replace it.
   static const _notificationId = 7001;
 
+  /// Underlying local notifications plugin.
   final _plugin = FlutterLocalNotificationsPlugin();
+  /// Whether the plugin has been initialised successfully.
   bool _ready = false;
+  /// Whether the notification permission prompt has already been shown this run.
   bool _permissionAsked = false;
 
   /// Set when a notification (or one of its buttons) is tapped. The home
@@ -37,8 +45,13 @@ class TimerNotificationService {
   final ValueNotifier<TimerNotificationIntent?> pendingIntent =
       ValueNotifier<TimerNotificationIntent?>(null);
 
+  /// Whether ongoing timer notifications are supported (Android only).
   bool get _supported => !kIsWeb && Platform.isAndroid;
 
+  /// Initialises the notification plugin and handles a launch caused by tapping the notification.
+  ///
+  /// No-op on unsupported platforms or when already initialised; failures are
+  /// ignored because the timer works without notifications.
   Future<void> init() async {
     if (!_supported || _ready) return;
     try {
@@ -56,11 +69,14 @@ class TimerNotificationService {
           launch!.notificationResponse != null) {
         _onResponse(launch.notificationResponse!);
       }
-    } catch (e) {
-      debugPrint('TimerNotificationService.init failed: $e');
+    } catch (_) {
+      // Notifications are optional; the timer works without them.
     }
   }
 
+  /// Converts a tapped notification (or one of its action buttons) into a [TimerNotificationIntent] on [pendingIntent].
+  ///
+  /// Payloads that are malformed or lack a task id are ignored.
   void _onResponse(NotificationResponse r) {
     try {
       final data = jsonDecode(r.payload ?? '{}') as Map<String, dynamic>;
@@ -72,8 +88,8 @@ class TimerNotificationService {
         _ => 'open',
       };
       pendingIntent.value = TimerNotificationIntent(taskId, action);
-    } catch (e) {
-      debugPrint('TimerNotificationService: bad payload: $e');
+    } catch (_) {
+      // A malformed payload just means the tap opens nothing.
     }
   }
 
@@ -147,17 +163,23 @@ class TimerNotificationService {
         NotificationDetails(android: details),
         payload: jsonEncode({'taskId': taskId}),
       );
-    } catch (e) {
-      debugPrint('TimerNotificationService.show failed: $e');
+    } catch (_) {
+      // Showing the notification is best-effort.
     }
   }
 
+  /// Removes the running-timer notification, initialising the plugin first if needed so a notification left by an earlier run can still be cleared.
   Future<void> cancel() async {
-    if (!_supported || !_ready) return;
+    if (!_supported) return;
+    // A notification left by an earlier run (the app was closed or its
+    // timer was cleared meanwhile) must be removable even if this service
+    // hasn't been initialised yet.
+    if (!_ready) await init();
+    if (!_ready) return;
     try {
       await _plugin.cancel(_notificationId);
-    } catch (e) {
-      debugPrint('TimerNotificationService.cancel failed: $e');
+    } catch (_) {
+      // Nothing to cancel if the plugin is unavailable.
     }
   }
 }

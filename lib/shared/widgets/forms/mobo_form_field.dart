@@ -48,6 +48,7 @@ class MoboFormField extends StatefulWidget {
   State<MoboFormField> createState() => _MoboFormFieldState();
 }
 
+/// State for [MoboFormField]; tracks focus so the border can highlight.
 class _MoboFormFieldState extends State<MoboFormField> {
   late final FocusNode _focusNode;
   bool _isFocused = false;
@@ -59,6 +60,7 @@ class _MoboFormFieldState extends State<MoboFormField> {
     _focusNode.addListener(_onFocusChange);
   }
 
+  /// Rebuilds with the new focus state so the focus ring follows the field.
   void _onFocusChange() {
     if (mounted) setState(() => _isFocused = _focusNode.hasFocus);
   }
@@ -70,6 +72,7 @@ class _MoboFormFieldState extends State<MoboFormField> {
     super.dispose();
   }
 
+  /// Builds the label stacked above the input box.
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -82,6 +85,7 @@ class _MoboFormFieldState extends State<MoboFormField> {
     );
   }
 
+  /// Builds the field label, followed by a red asterisk when required.
   Widget _buildLabel() {
     return Text.rich(
       TextSpan(
@@ -103,6 +107,12 @@ class _MoboFormFieldState extends State<MoboFormField> {
     );
   }
 
+  /// Builds the input container: a fixed 50px high box for single-line fields,
+  /// an auto-height one for multiline fields, with an animated primary border
+  /// while focused.
+  ///
+  /// A multiline field's [MoboFormField.suffixWidget] is pinned to the top
+  /// right corner instead of being used as a suffix icon.
   Widget _buildInput() {
     final hasPrefixIcon = widget.prefixIcon != null;
     final isMultiline = widget.maxLines > 1;

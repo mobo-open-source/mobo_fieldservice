@@ -1,3 +1,5 @@
+import 'package:mobo_feild_service/shared/widgets/pinned_action_bar.dart';
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -11,14 +13,26 @@ import '../../../shared/widgets/forms/voice_note_field.dart';
 import '../model/timesheet_entry_model.dart';
 import '../services/timesheet_list_service.dart';
 
+/// Actions available in the app bar overflow menu.
 enum _DetailAction { edit, delete }
 
+/// The editable values of the form, as comparable values: whole minutes (the
+/// duration picker's precision), the trimmed note, and the day.
+typedef _FormValues = ({int minutes, String description, DateTime day});
+
+/// Shows one [TimesheetEntry] read-only, with an edit mode (hours, date,
+/// description) and a delete action.
+///
+/// Pops with `true` when the entry was saved or deleted so the list can refresh.
 class TimesheetDetailScreen extends StatefulWidget {
+  /// The entry to display.
   final TimesheetEntry entry;
 
   const TimesheetDetailScreen({super.key, required this.entry});
 
   /// Returns true if the list should be refreshed (saved or deleted).
+  ///
+  /// Opens the screen for [entry]; see the returned flag in the class docs.
   static Future<bool> push(BuildContext context, TimesheetEntry entry) async {
     final result = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -31,23 +45,39 @@ class TimesheetDetailScreen extends StatefulWidget {
   State<TimesheetDetailScreen> createState() => _TimesheetDetailScreenState();
 }
 
+/// State for [TimesheetDetailScreen]: view / edit mode, speech input, save and
+/// delete.
 class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
+  /// Service used to update and delete the entry.
   final _service = TimesheetListService();
+  /// Holds the duration as decimal hours while editing; set via the duration picker.
   final _hoursCtrl = TextEditingController();
+  /// Controller for the description text.
   final _descCtrl = TextEditingController();
+  /// Speech recognizer used for voice dictation of the description.
   final _stt = stt.SpeechToText();
 
+  /// Whether the form is in edit mode (otherwise read-only).
   bool _editing = false;
+  /// Whether a save request is in flight.
   bool _saving = false;
+  /// Whether a delete request is in flight.
   bool _deleting = false;
+  /// Whether voice dictation is active.
   bool _isListening = false;
+  /// Whether speech recognition initialised successfully on this device.
   bool _speechAvailable = false;
+  /// Description text present when dictation started; recognised words are
+  /// appended to it.
   String _textBeforeSpeech = '';
+  /// Date shown / being edited.
   late DateTime _date;
 
   /// Holds the current live values (updated on save)
   late TimesheetEntry _entry;
 
+  /// Copies the entry into the form, listens to the hours field and prepares
+  /// speech recognition.
   @override
   void initState() {
     super.initState();
@@ -57,13 +87,28 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     _initSpeech();
   }
 
+  /// Rebuilds so the displayed duration and save state follow the hours field.
   void _rebuild() => setState(() {});
 
+  /// Fills the form from [_entry] and records that state as the baseline for
+  /// change detection. Also used to discard edits.
   void _resetFields() {
     _hoursCtrl.text = _editHoursText(_entry.hours);
     _descCtrl.text = _entry.description;
     _date = DateTime.tryParse(_entry.date) ?? DateTime.now();
+    // The form as it opens: what "no changes" means from here on.
+    _initial = _formValues();
   }
+
+  /// What the form showed once it was filled in from the entry.
+  late _FormValues _initial;
+
+  /// Snapshot of the form's current values, comparable with [_initial].
+  _FormValues _formValues() => (
+    minutes: ((double.tryParse(_hoursCtrl.text.trim()) ?? 0.0) * 60).round(),
+    description: _descCtrl.text.trim(),
+    day: DateTime(_date.year, _date.month, _date.day),
+  );
 
   /// Formats the currently-picked hours (still stored as decimal text in
   /// [_hoursCtrl] for [_save]) the same "Xh Ym" way as [TimesheetEntry
@@ -101,6 +146,8 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     return text;
   }
 
+  /// Initialises speech recognition and resets the listening flag when it
+  /// ends or fails.
   Future<void> _initSpeech() async {
     _speechAvailable = await _stt.initialize(
       onError: (_) => setState(() => _isListening = false),
@@ -110,6 +157,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     );
   }
 
+  /// Stops speech recognition and releases the controllers.
   @override
   void dispose() {
     _stt.stop();
@@ -119,6 +167,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     super.dispose();
   }
 
+  /// Whether the duration is at least one minute.
   bool get _canSave {
     final h = double.tryParse(_hoursCtrl.text.trim()) ?? 0;
     // Minimum 1 minute — anything smaller isn't a meaningful timesheet entry.
@@ -126,19 +175,17 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
   }
 
   /// Only meaningful while [_editing] — view mode has nothing to lose.
-  bool get _hasChanges {
-    if (!_editing) return false;
-    final hours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
-    final hoursChanged = hours != _entry.hours;
-    final descChanged = _descCtrl.text.trim() != _entry.description;
-    final origDate = DateTime.tryParse(_entry.date);
-    final dateChanged = origDate == null ||
-        _date.year != origDate.year ||
-        _date.month != origDate.month ||
-        _date.day != origDate.day;
-    return hoursChanged || descChanged || dateChanged;
-  }
+  ///
+  /// Measured against the form as it opened ([_initial]), not against the
+  /// entry: the form shows the entry differently from how it is stored. The
+  /// hours are rounded to the minute (a timer entry such as 1h 7m 23s is
+  /// 1.1231 h), the note is trimmed, and an entry with no usable date shows
+  /// today. Compared with the stored entry, any of those counted as "changed"
+  /// and asked to discard edits nobody had made.
+  bool get _hasChanges => _editing && _formValues() != _initial;
 
+  /// Leaves the screen, asking for confirmation first when there are unsaved
+  /// edits.
   Future<void> _maybeLeave() async {
     if (!_hasChanges) {
       Navigator.pop(context);
@@ -148,6 +195,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     if (discard == true && mounted) Navigator.pop(context);
   }
 
+  /// Opens a themed date picker limited to dates up to today and stores the choice.
   Future<void> _pickDate() async {
     final today = DateTime.now();
     final lastDate = DateTime(today.year, today.month, today.day);
@@ -205,6 +253,10 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     }
   }
 
+  /// Starts or stops voice dictation.
+  ///
+  /// Recognised words are appended to the text that was in the description when
+  /// dictation started and the caret is kept at the end.
   Future<void> _toggleListening() async {
     if (!_speechAvailable) return;
     if (_isListening) {
@@ -232,6 +284,10 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     }
   }
 
+  /// Writes the edited hours, date and description to Odoo.
+  ///
+  /// On success the local entry is rebuilt with the new values and the screen
+  /// closes with `true`; on failure an error snackbar is shown and edit mode stays.
   Future<void> _save() async {
     if (!_canSave || _saving) return;
     setState(() => _saving = true);
@@ -245,7 +301,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      /// Rebuild local entry with updated values
+      // Rebuild local entry with updated values
       String pad(int n) => n.toString().padLeft(2, '0');
       _entry = TimesheetEntry(
         id: _entry.id,
@@ -253,6 +309,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
         projectName: _entry.projectName,
         taskId: _entry.taskId,
         projectId: _entry.projectId,
+        shiftName: _entry.shiftName,
         hours: hours,
         date: '${_date.year}-${pad(_date.month)}-${pad(_date.day)}',
         description: _descCtrl.text.trim(),
@@ -265,6 +322,8 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     }
   }
 
+  /// Asks for confirmation, then deletes the entry and closes the screen with
+  /// `true`; shows an error snackbar if the deletion fails.
   Future<void> _confirmDelete() async {
     final confirm = await CommonDialog.confirm(
       context,
@@ -274,7 +333,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
       confirmText: 'Delete',
       cancelText: 'Cancel',
       destructive: true,
-      icon: HugeIcons.strokeRoundedDelete02,
+      centered: true,
     );
     if (confirm != true || !mounted) return;
     setState(() => _deleting = true);
@@ -289,6 +348,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     }
   }
 
+  /// Builds a titled white section card containing [children].
   Widget _card({required bool isDark, required String title, required List<Widget> children}) {
     return Container(
       width: double.infinity,
@@ -328,6 +388,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     );
   }
 
+  /// Wraps [child] with a small [label] above it.
   Widget _labeled(bool isDark, String label, Widget child) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -342,11 +403,14 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
         ],
       );
 
+  /// Filled, rounded decoration shared by the read-only and tappable fields.
   BoxDecoration _fieldDeco(bool isDark) => BoxDecoration(
         color: isDark ? AppColors.inputFillDark : AppColors.inputFillLight,
         borderRadius: BorderRadius.circular(10),
       );
 
+  /// Builds a read-only field showing [value] (or a dash when empty) with the icon
+  /// returned by [icon] for the given size and colour.
   Widget _readField(
       bool isDark, Widget Function(double size, Color color) icon, String value) {
     return Container(
@@ -368,10 +432,13 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     );
   }
 
+  /// Builds the cards for project, time and date, and description. App bar
+  /// actions switch between Cancel (editing), a loader (deleting) and edit / menu
+  /// buttons; a pinned Save button appears in edit mode.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.scaffoldDark : const Color(0xFFF2F3F7);
+    final bg = isDark ? Colors.grey[900]! : const Color(0xFFF3F3F3);
 
     return PopScope(
       canPop: false,
@@ -414,10 +481,17 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
               child: SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(
-                      color: Colors.redAccent, strokeWidth: 2)),
+                  child: MoboLoader(color: Colors.redAccent)),
             ),
           ] else ...[
+            IconButton(
+              padding: EdgeInsets.zero,
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedPencilEdit02,
+                color: isDark ? Colors.white54 : Colors.black54,
+              ),
+              onPressed: () => setState(() => _editing = true),
+            ),
             PopupMenuButton<_DetailAction>(
               icon: Icon(Icons.more_vert_rounded,
                   size: 22,
@@ -425,27 +499,23 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12)),
               color: isDark ? AppColors.cardDark : Colors.white,
-              onSelected: (action) {
-                if (action == _DetailAction.edit) {
-                  setState(() => _editing = true);
-                } else {
-                  _confirmDelete();
-                }
-              },
+              onSelected: (_) => _confirmDelete(),
               itemBuilder: (_) => [
                 PopupMenuItem(
-                  value: _DetailAction.edit,
-                  child: Text('Edit',
-                      style: TextStyle(
-                          fontSize: 14,
-                          color:
-                          isDark ? Colors.white : Colors.black87)),
-                ),
-                PopupMenuItem(
                   value: _DetailAction.delete,
-                  child: const Text('Delete',
-                      style: TextStyle(
-                          fontSize: 14, color: primaryColor)),
+                  child: Row(
+                    children: [
+                      const HugeIcon(
+                        icon: HugeIcons.strokeRoundedDelete02,
+                        size: 20,
+                        color: AppColors.statusRed,
+                      ),
+                      const SizedBox(width: 12),
+                      const Text('Delete',
+                          style: TextStyle(
+                              fontSize: 14, color: AppColors.statusRed)),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -475,6 +545,16 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
                             (size, color) => Icon(Icons.task_alt_rounded,
                                 size: size, color: color),
                             _entry.taskName)),
+                    // Odoo 20: the shift the time was logged on.
+                    if (_entry.shiftName.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      _labeled(isDark, 'Shift',
+                          _readField(
+                              isDark,
+                              (size, color) => Icon(Icons.event_note_outlined,
+                                  size: size, color: color),
+                              _entry.shiftName)),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -485,7 +565,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        /// Hours
+                        // Hours
                         Expanded(
                           child: _labeled(
                             isDark,
@@ -525,7 +605,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        /// Date
+                        // Date
                         Expanded(
                           child: _labeled(
                             isDark,
@@ -617,20 +697,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
             ),
           ),
           if (_editing)
-            Container(
-              padding: EdgeInsets.fromLTRB(
-                16, 12, 16,
-                12 + MediaQuery.of(context).padding.bottom,
-              ),
-              decoration: BoxDecoration(
-                color: bg,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? Colors.white12 : Colors.black12,
-                    width: 0.5,
-                  ),
-                ),
-              ),
+            PinnedActionBar(
               child: _SaveButton(
                   enabled: _canSave, saving: _saving, onTap: _save),
             ),
@@ -640,6 +707,7 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     );
   }
 
+  /// Formats [d] as e.g. `Feb 3, 2025`.
   String _formatDate(DateTime d) {
     const months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -648,6 +716,8 @@ class _TimesheetDetailScreenState extends State<TimesheetDetailScreen> {
     return '${months[d.month - 1]} ${d.day}, ${d.year}';
   }
 }
+/// Primary "Save Changes" button; greyed out unless [enabled] and showing a
+/// loader while [saving].
 class _SaveButton extends StatelessWidget {
   final bool enabled;
   final bool saving;
@@ -656,44 +726,37 @@ class _SaveButton extends StatelessWidget {
   const _SaveButton(
       {required this.enabled, required this.saving, required this.onTap});
 
+  /// Builds the animated button.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      height: 52,
+      height: 48,
       decoration: BoxDecoration(
-        color: enabled ? primaryColor : AppColors.buttonDisabledBg(isDark),
-        borderRadius: BorderRadius.circular(14),
+        color: enabled ? primaryColor : (isDark ? Colors.grey[700]! : const Color(0xFFBDBDBD)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: enabled && !saving ? onTap : null,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           child: Center(
             child: saving
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                        color: Colors.white, strokeWidth: 2.5))
+                ? const ButtonLoading(label: 'Saving...')
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.save_outlined,
                           size: 18,
-                          color: enabled
-                              ? Colors.white
-                              : AppColors.buttonDisabledFg),
+                          color: Colors.white),
                       const SizedBox(width: 8),
                       Text('Save Changes',
                           style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: enabled
-                                  ? Colors.white
-                                  : AppColors.buttonDisabledFg)),
+                              color: Colors.white)),
                     ],
                   ),
           ),

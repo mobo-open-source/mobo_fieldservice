@@ -29,6 +29,8 @@ class EmployeeTypeaheadField extends StatelessWidget {
     this.hintText = 'Search employee...',
   });
 
+  /// Filters [employees] locally by a case-insensitive match of [pattern] on the
+  /// name; an empty pattern returns everyone.
   Future<List<Map<String, dynamic>>> _search(String pattern) async {
     final term = pattern.trim().toLowerCase();
     if (term.isEmpty) return employees;
@@ -38,6 +40,8 @@ class EmployeeTypeaheadField extends StatelessWidget {
         .toList();
   }
 
+  /// Builds a circular avatar for [employee], falling back to a tinted initial
+  /// when the image cannot be loaded.
   Widget _avatar(Map<String, dynamic> employee, {double radius = 12}) {
     final name = employee['name']?.toString() ?? '';
     return CachedNetworkImage(
@@ -59,6 +63,8 @@ class EmployeeTypeaheadField extends StatelessWidget {
     );
   }
 
+  /// Builds the [MoboTypeaheadField] wired to local employee search, avatars and
+  /// compare-by-id selection.
   @override
   Widget build(BuildContext context) {
     return MoboTypeaheadField<Map<String, dynamic>>(
@@ -84,6 +90,7 @@ class EmployeeTypeaheadField extends StatelessWidget {
   }
 }
 
+/// Suggestion row for one employee: avatar and name.
 class _EmployeeTile extends StatelessWidget {
   final Map<String, dynamic> employee;
   final bool isDark;
@@ -97,6 +104,7 @@ class _EmployeeTile extends StatelessWidget {
     required this.imageHeaders,
   });
 
+  /// Builds the list tile with the employee's avatar and name.
   @override
   Widget build(BuildContext context) {
     final name = employee['name']?.toString() ?? '';

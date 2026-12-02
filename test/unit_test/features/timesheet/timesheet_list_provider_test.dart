@@ -272,6 +272,25 @@ void main() {
       expect(provider.grouped['Task B']?.length, 1);
     });
 
+    test('lines without a task group as "None", listed first (web)', () async {
+      when(() => mockService.fetchPaged(
+            page: any(named: 'page'),
+            search: any(named: 'search'),
+            dateFilter: any(named: 'dateFilter'),
+          )).thenAnswer((_) async => (
+                3,
+                [
+                  makeEntry(id: 1, taskName: 'Task A'),
+                  makeEntry(id: 2, taskName: ''),
+                  makeEntry(id: 3, taskName: ''),
+                ],
+              ));
+      await provider.init();
+      provider.setGroupBy(TimesheetGroupBy.task);
+      expect(provider.grouped.keys.toList(), ['None', 'Task A']);
+      expect(provider.grouped['None']?.length, 2);
+    });
+
     test('grouped by day uses YYYY-MM-DD key', () async {
       await provider.init();
       provider.setGroupBy(TimesheetGroupBy.day);

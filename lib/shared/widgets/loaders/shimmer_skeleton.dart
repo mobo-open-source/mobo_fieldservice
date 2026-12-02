@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Looping highlight sweep applied over [child] (typically placeholder boxes),
+/// using the app's shimmer colours for the current theme.
+///
+/// This is the app's own implementation, separate from the `shimmer` package
+/// used by `ListShimmer`.
 class Shimmer extends StatefulWidget {
   final Widget child;
   final Duration duration;
@@ -14,6 +19,7 @@ class Shimmer extends StatefulWidget {
   State<Shimmer> createState() => _ShimmerState();
 }
 
+/// State for [Shimmer]; runs a repeating controller that drives the sweep.
 class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -29,6 +35,8 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  /// Masks the child with a base-highlight-base gradient that slides across it
+  /// as the controller advances.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -57,16 +65,21 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   }
 }
 
+/// Gradient transform that translates the gradient horizontally by
+/// [slidePercent] (0 to 1) of the bounds width, from one side to the other.
 class _SlidingGradientTransform extends GradientTransform {
   final double slidePercent;
   const _SlidingGradientTransform({required this.slidePercent});
 
+  /// Shifts the gradient from fully left (0) to fully right (1) of [bounds].
   @override
   Matrix4 transform(Rect bounds, {TextDirection? textDirection}) {
     return Matrix4.translationValues(bounds.width * (slidePercent * 2 - 1), 0.0, 0.0);
   }
 }
 
+/// Rounded placeholder rectangle with a shimmer, used to build loading
+/// skeletons.
 class SkeletonBox extends StatelessWidget {
   final double height;
   final double width;
@@ -92,6 +105,8 @@ class SkeletonBox extends StatelessWidget {
   }
 }
 
+/// Placeholder for a line of text: a [SkeletonBox] with small rounded corners
+/// that is full width by default.
 class SkeletonLine extends StatelessWidget {
   final double width;
   final double height;

@@ -25,6 +25,9 @@ class TaskStatusColors {
 
   /// Builds a status badge Widget matching the PDF §05 spec:
   /// radius 18, bg 12% opacity, 11sp w600.
+  ///
+  /// Builds a status pill for [stage] with a coloured dot, using the colour from
+  /// [forStage]; [fontSize] sets the text size.
   static Widget buildBadge(String stage, {double fontSize = 11}) {
     final color = forStage(stage);
     return Container(

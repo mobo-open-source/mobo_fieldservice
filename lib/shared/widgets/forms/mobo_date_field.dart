@@ -33,6 +33,9 @@ class MoboDateField extends StatelessWidget {
     this.clearable = false,
   });
 
+  /// Opens the [MoboDatePicker] starting at the current value (or today) and
+  /// reports the chosen date through [onChanged]. A dismissed picker changes
+  /// nothing.
   Future<void> _pick(BuildContext context) async {
     final picked = await MoboDatePicker.show(
       context: context,
@@ -41,6 +44,7 @@ class MoboDateField extends StatelessWidget {
     if (picked != null) onChanged(picked);
   }
 
+  /// Builds the label stacked above the tappable date box.
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -53,6 +57,7 @@ class MoboDateField extends StatelessWidget {
     );
   }
 
+  /// Builds the field label, followed by a red asterisk when [isRequired].
   Widget _buildLabel() {
     return Text.rich(
       TextSpan(
@@ -77,6 +82,9 @@ class MoboDateField extends StatelessWidget {
     );
   }
 
+  /// Builds the 50px tappable box showing the formatted date or [hintText],
+  /// with a clear icon (when [clearable] and a value is set) or a dropdown
+  /// arrow on the right.
   Widget _buildDateBox(BuildContext context) {
     final hasValue = value != null;
     return InkWell(

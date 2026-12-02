@@ -1,20 +1,26 @@
 /// Represents a single Odoo field from fields_get() response.
 class WorksheetFieldMeta {
+  /// Technical field name.
   final String name;
+  /// Label shown to the user (the field's `string`).
   final String label;
+  /// Odoo field type, e.g. `char`, `many2one`, `selection`.
   final String type;
+  /// Whether the field must be filled in.
   final bool required;
+  /// Whether the field is read-only.
   final bool readonly;
+  /// Choices of a selection field as `[value, label]` pairs.
   final List<List<dynamic>> selection;
 
-  /// [['value', 'Label'], ...]
+  /// Related model name (the `relation` key) for many2one / many2many fields.
   final String? relation;
 
-  /// for many2one / many2many
+  /// Maximum length (the `size` key) for char fields, when Odoo defines one.
   final int? size;
 
-  /// for char
-
+  /// Creates field metadata; optional values default to "not required, not
+  /// read-only, no selection".
   const WorksheetFieldMeta({
     required this.name,
     required this.label,
@@ -26,6 +32,7 @@ class WorksheetFieldMeta {
     this.size,
   });
 
+  /// Builds metadata for [fieldName] from its `fields_get()` entry.
   factory WorksheetFieldMeta.fromMap(String fieldName, Map<String, dynamic> m) {
     final sel =
         (m['selection'] as List?)?.map((e) => e as List<dynamic>).toList() ??
@@ -78,7 +85,10 @@ class WorksheetFieldMeta {
 
 /// Represents one option in a many2one / many2many relation list.
 class RelationOption {
+  /// Odoo record id.
   final int id;
+  /// Display name.
   final String name;
+  /// Creates an option from a record id and display name.
   const RelationOption({required this.id, required this.name});
 }

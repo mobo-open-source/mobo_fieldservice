@@ -19,21 +19,26 @@ const _kSkipFields = {
 
 /// Returns true for fields that should never be shown regardless of context.
 bool _isJunkField(String name) {
-  /// Odoo auto-generates a companion *_filename char field for every binary field.
-  /// These are internal storage helpers, not user-facing.
+  // Odoo auto-generates a companion *_filename char field for every binary field.
+  // These are internal storage helpers, not user-facing.
   if (name.startsWith('x_studio_binary_')) return true;
 
-  /// Many-to-one field that Odoo adds as a task link — already excluded via skip
-  /// set but guard here too.
+  // Many-to-one field that Odoo adds as a task link — already excluded via skip
+  // set but guard here too.
   if (name.endsWith('_id') && name.startsWith('x_') && name.contains('task')) {
     return true;
   }
   return false;
 }
 
+/// Result of the `action_fsm_worksheet` call on a task.
+/// Carries the worksheet model name, its action context and the detected task link field.
 class WorksheetActionResult {
+  /// Technical name of the worksheet model (the action's `res_model`).
   final String resModel;
+  /// Action context returned by Odoo (contains the `default_*` values).
   final Map<String, dynamic> context;
+  /// View descriptors returned by the action (`[id, type]` pairs).
   final List<dynamic> views;
 
   /// The many2one field on the worksheet model that links back to project.task.
@@ -48,6 +53,9 @@ class WorksheetActionResult {
   });
 }
 
+/// Odoo access layer for task worksheets.
+/// Supports the linked-model worksheet of Odoo 17-19 (custom `x_*` model) and the
+/// `worksheet_properties` field on `planning.slot` used by Odoo 20.
 class WorksheetService {
   /// Step 1 — call action_fsm_worksheet to get res_model + context.
   /// Also detects the task-link field name from the action context
@@ -71,8 +79,8 @@ class WorksheetService {
           : <String, dynamic>{};
       final views = m['views'] is List ? m['views'] as List : [];
 
-      /// Detect task link field from context: Odoo sets default_<field> = taskId
-      /// e.g. {'default_x_project_task_id': 12}
+      // Detect task link field from context: Odoo sets default_<field> = taskId
+      // e.g. {'default_x_project_task_id': 12}
       String taskLinkField = 'x_project_task_id';
       for (final key in ctx.keys) {
         if (key.startsWith('default_') && ctx[key] == taskId) {
@@ -97,7 +105,7 @@ class WorksheetService {
   /// Returns field names in the order they appear in the form, or empty set
   /// if neither call succeeds (caller falls back to all fields_get fields).
   Future<List<String>> fetchFormViewFieldOrder(String model) async {
-    /// Try get_views first (Odoo 16+)
+    // Try get_views first (Odoo 16+)
     try {
       final result = await OdooSessionManager.callKwWithCompany({
         'model': model,
@@ -121,7 +129,7 @@ class WorksheetService {
       }
     } catch (_) {}
 
-    /// Fallback: fields_view_get (Odoo 14/15)
+    // Fallback: fields_view_get (Odoo 14/15)
     try {
       final result = await OdooSessionManager.callKwWithCompany({
         'model': model,
@@ -142,7 +150,7 @@ class WorksheetService {
   List<String> _parseFieldsFromArch(String arch) {
     final names = <String>[];
 
-    /// Match <field name="xxx" ...> — order-preserving
+    // Match <field name="xxx" ...> — order-preserving
     final re = RegExp(r'<field[^>]+name="([^"]+)"', unicode: true);
     for (final m in re.allMatches(arch)) {
       final name = m.group(1)!;
@@ -157,7 +165,7 @@ class WorksheetService {
 
   /// Step 2b — get field metadata, filtered and ordered by the form view.
   Future<List<WorksheetFieldMeta>> fetchFieldsMeta(String model) async {
-    /// Get form-view field order first
+    // Get form-view field order first
     final viewOrder = await fetchFormViewFieldOrder(model);
 
     try {
@@ -193,7 +201,7 @@ class WorksheetService {
       });
 
       if (viewOrder.isNotEmpty) {
-        /// Return only fields present in the form view, in view order
+        // Return only fields present in the form view, in view order
         return viewOrder
             .where((name) => allMeta.containsKey(name))
             .map((name) => allMeta[name]!)
@@ -217,7 +225,7 @@ class WorksheetService {
   ) async {
     final fieldNames = ['id', ...fields.map((f) => f.name)];
 
-    /// Try with the detected task-link field first, then common fallbacks.
+    // Try with the detected task-link field first, then common fallbacks.
     final candidates = <String>{
       taskLinkField,
       'x_project_task_id',
@@ -240,10 +248,10 @@ class WorksheetService {
           return Map<String, dynamic>.from(result.first as Map);
         }
 
-        /// search succeeded but returned empty — record not created yet
+        // search succeeded but returned empty — record not created yet
         if (result is List) return null;
       } catch (_) {
-        /// field doesn't exist on this model — try next candidate
+        // field doesn't exist on this model — try next candidate
       }
     }
     return null;
@@ -375,7 +383,7 @@ class WorksheetService {
       for (final prop in rawProperties) {
         final rawType = prop['type']?.toString() ?? 'char';
 
-        /// A separator is a section header, not a field — nothing to show.
+        // A separator is a section header, not a field — nothing to show.
         if (rawType == 'separator') continue;
 
         final meta = WorksheetFieldMeta.fromProperty(prop);
@@ -383,10 +391,10 @@ class WorksheetService {
         fields.add(meta);
 
         if (rawType == 'tags') {
-          /// `value` on a tags property is the list of selected tag keys;
-          /// their labels live separately in the property's own `tags`
-          /// catalog (`[key, label, color]` triples) — resolve to a plain
-          /// comma-joined string for the read-only row.
+          // `value` on a tags property is the list of selected tag keys;
+          // their labels live separately in the property's own `tags`
+          // catalog (`[key, label, color]` triples) — resolve to a plain
+          // comma-joined string for the read-only row.
           final catalog = (prop['tags'] as List?)?.whereType<List>() ?? [];
           final selected =
               (prop['value'] as List?)?.map((e) => e.toString()).toSet() ??
@@ -431,9 +439,9 @@ class WorksheetService {
         final name = copy['name']?.toString();
         final type = copy['type']?.toString();
 
-        /// Tags are read-only in this form (see [WorksheetFieldMeta.
-        /// fromProperty]) and separators were never turned into fields —
-        /// leave both exactly as read.
+        // Tags are read-only in this form (see [WorksheetFieldMeta.
+        // fromProperty]) and separators were never turned into fields —
+        // leave both exactly as read.
         if (name == null || type == 'tags' || type == 'separator') {
           return copy;
         }
@@ -456,6 +464,10 @@ class WorksheetService {
     }
   }
 
+  /// Converts the in-memory form value [v] of a property of [type] into the shape
+  /// the Odoo Properties field expects on write.
+  /// Empty text/html/binary values become `false` (Odoo's way of clearing a value),
+  /// html is wrapped in a paragraph, and numeric types fall back to zero when unparsable.
   dynamic _propertyWriteValue(String? type, dynamic v) {
     switch (type) {
       case 'many2one':
@@ -493,9 +505,13 @@ class WorksheetService {
 /// `worksheet_properties` Properties field into the form the generic
 /// field renderer in `WorksheetScreen` already knows how to draw.
 class SlotWorksheetResult {
+  /// Renderable field definitions, in property order (separators excluded).
   final List<WorksheetFieldMeta> fields;
+  /// Current value of each field keyed by property name (tags resolved to labels).
   final Map<String, dynamic> values;
+  /// Untouched property dictionaries as read, needed to write the full list back.
   final List<Map<String, dynamic>> rawProperties;
+  /// Whether the visit has a worksheet template assigned (otherwise there is no schema).
   final bool hasTemplate;
 
   const SlotWorksheetResult({

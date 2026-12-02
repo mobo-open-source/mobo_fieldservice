@@ -1,45 +1,69 @@
 import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/odoo_session_manager.dart';
+import '../model/employee_model.dart';
 import '../model/employee_stats_model.dart';
 
+/// Computes an assignee's field service task counts and logged hours.
 class EmployeeStatsService {
-  Future<EmployeeStats> fetchStats(int userId) async {
+  /// [resourceId] / [employeeId] are set on Odoo 20, where a visit belongs
+  /// to Planning resources rather than to users (see AssigneeModel): the
+  /// counts then follow the resource, and the hours follow the employee.
+  Future<EmployeeStats> fetchStats(
+    int userId, {
+    int? resourceId,
+    int? employeeId,
+  }) async {
     final baseDomain = [
       ['is_fsm', '=', true],
-      [
-        'user_ids',
-        'in',
-        [userId],
-      ],
+      if (resourceId != null) resourceLeaf(resourceId) else userLeaf(userId),
       ['project_id', '!=', false],
-      if (await OdooSessionManager.hasTaskTemplateAncestorField())
+      if (await OdooSessionManager.hasTaskTemplateAncestorField(strict: true))
         ['has_template_ancestor', '=', false],
       ['display_in_project', '=', true],
     ];
 
-    final doneDomain = [
-      ...baseDomain,
-      '|',
-      ['stage_id.name', 'ilike', 'done'],
-      ['stage_id.name', 'ilike', 'complete'],
-    ];
-
-    final cancelDomain = [
-      ...baseDomain,
-      ['stage_id.name', 'ilike', 'cancel'],
-    ];
-
-    final activeDomain = [
-      ...baseDomain,
-      '!',
-      '|',
-      '|',
-      ['stage_id.name', 'ilike', 'done'],
-      ['stage_id.name', 'ilike', 'complete'],
-      ['stage_id.name', 'ilike', 'cancel'],
-    ];
-
     final planning = await FsmGateway.isPlanning();
+    // Odoo's state-based Done / Cancelled / open (`is_closed`) when the
+    // server has it -- the stage name is only a guess at the same thing.
+    final useIsClosed =
+        !planning && await OdooSessionManager.hasStateBasedClosing();
+
+    final doneDomain = useIsClosed
+        ? [
+            ...baseDomain,
+            ['state', '=', '1_done'],
+          ]
+        : [
+            ...baseDomain,
+            '|',
+            ['stage_id.name', 'ilike', 'done'],
+            ['stage_id.name', 'ilike', 'complete'],
+          ];
+
+    final cancelDomain = useIsClosed
+        ? [
+            ...baseDomain,
+            ['state', '=', '1_canceled'],
+          ]
+        : [
+            ...baseDomain,
+            ['stage_id.name', 'ilike', 'cancel'],
+          ];
+
+    final activeDomain = useIsClosed
+        ? [
+            ...baseDomain,
+            OdooSessionManager.taskClosedLeaf(false),
+          ]
+        : [
+            ...baseDomain,
+            '!',
+            '|',
+            '|',
+            ['stage_id.name', 'ilike', 'done'],
+            ['stage_id.name', 'ilike', 'complete'],
+            ['stage_id.name', 'ilike', 'cancel'],
+          ];
     final now = DateTime.now();
     final monthStart =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-01 00:00:00';
@@ -54,7 +78,10 @@ class EmployeeStatsService {
           planning
               ? [
                   ['planning_slot_id', '!=', false],
-                  ['user_id', '=', userId],
+                  if (resourceId != null)
+                    ['employee_id', '=', employeeId ?? 0]
+                  else
+                    ['user_id', '=', userId],
                 ]
               : [
                   ['task_id.is_fsm', '=', true],
@@ -63,12 +90,15 @@ class EmployeeStatsService {
                 ],
         ),
 
-        /// 5 — hours this month
+        // 5 — hours this month
         _sumHours(
           planning
               ? [
                   ['planning_slot_id', '!=', false],
-                  ['user_id', '=', userId],
+                  if (resourceId != null)
+                    ['employee_id', '=', employeeId ?? 0]
+                  else
+                    ['user_id', '=', userId],
                   ['date', '>=', monthStart],
                 ]
               : [
@@ -93,6 +123,7 @@ class EmployeeStatsService {
     }
   }
 
+  /// Counts the tasks matching [domain]; a failure counts as zero.
   Future<int> _count(List<dynamic> domain) async {
     try {
       return await FsmGateway.countTasks(domain);
@@ -101,6 +132,7 @@ class EmployeeStatsService {
     }
   }
 
+  /// Sums `unit_amount` (hours) of the timesheet lines matching [domain]; a failure counts as zero.
   Future<double> _sumHours(List<dynamic> domain) async {
     try {
       final r = await OdooSessionManager.callKwWithCompany({

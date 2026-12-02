@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -10,6 +11,7 @@ import '../../../shared/widgets/animations/animations.dart';
 
 /// One sale order: header details, its lines, and the totals.
 class SaleOrderDetailScreen extends StatefulWidget {
+  /// The order whose details are shown.
   final SaleOrderSummary order;
   const SaleOrderDetailScreen({super.key, required this.order});
 
@@ -17,12 +19,19 @@ class SaleOrderDetailScreen extends StatefulWidget {
   State<SaleOrderDetailScreen> createState() => _SaleOrderDetailScreenState();
 }
 
+/// State for [SaleOrderDetailScreen]: loads the order lines and holds the
+/// loading / error state.
 class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
+  /// Service used to fetch the order lines.
   final _service = SaleOrderService();
+  /// Lines of the order once loaded.
   List<SaleOrderLine> _lines = [];
+  /// Whether the lines are being fetched.
   bool _loading = true;
+  /// Error message from the last failed fetch, or null.
   String? _error;
 
+  /// Shorthand for [SaleOrderDetailScreen.order].
   SaleOrderSummary get _o => widget.order;
 
   @override
@@ -31,6 +40,8 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     _load();
   }
 
+  /// Fetches the order lines, updating the loading / error state. Also used as
+  /// the pull-to-refresh handler and the retry action.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -52,9 +63,12 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     }
   }
 
+  /// Formats a quantity without a trailing `.0` when it is a whole number.
   String _qty(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
+  /// Builds the scrollable page: header card, order lines section (loading,
+  /// error or list) and totals card, with pull-to-refresh.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -109,12 +123,15 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Shared decoration (rounded, bordered surface) for the cards on this screen.
   BoxDecoration _cardDeco(bool isDark) => BoxDecoration(
     color: isDark ? AppColors.cardDark : Colors.white,
     borderRadius: BorderRadius.circular(16),
     border: Border.all(color: isDark ? Colors.white12 : const Color(0xFFE5E7EB)),
   );
 
+  /// Builds a label / value row for the header card; collapses to nothing when
+  /// [value] is empty.
   Widget _infoRow(String label, String value, bool isDark) {
     if (value.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -147,6 +164,8 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Builds the header card: customer (or order name), state chip, dates,
+  /// salesperson, reference and invoice status.
   Widget _headerCard(bool isDark) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -182,11 +201,13 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Builds the lines area for the current state: loader, error with retry,
+  /// an empty message, or the list of lines separated by dividers.
   Widget _linesSection(bool isDark) {
     if (_loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(child: CircularProgressIndicator(color: primaryColor)),
+        child: Center(child: MoboLoader(color: primaryColor)),
       );
     }
     if (_error != null) {
@@ -225,6 +246,8 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Builds one line: a section header, an italic note, or a product row with
+  /// quantity x price, discount, delivered / invoiced quantities and subtotal.
   Widget _lineTile(SaleOrderLine l, bool isDark) {
     final fg = isDark ? Colors.white : Colors.black87;
     final muted = isDark ? Colors.white54 : Colors.black54;
@@ -304,6 +327,8 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Builds one label / amount row of the totals card; [big] emphasises the
+  /// grand total.
   Widget _totalRow(String label, String value, bool isDark, {bool big = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -333,6 +358,7 @@ class _SaleOrderDetailScreenState extends State<SaleOrderDetailScreen> {
     );
   }
 
+  /// Builds the totals card: untaxed amount, taxes and grand total.
   Widget _totalsCard(bool isDark) {
     return Container(
       padding: const EdgeInsets.all(16),

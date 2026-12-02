@@ -27,12 +27,16 @@ class BarcodeScannerScreen extends StatefulWidget {
   State<BarcodeScannerScreen> createState() => _BarcodeScannerScreenState();
 }
 
+/// State for [BarcodeScannerScreen]; owns the camera controller and pops on the first successful read.
 class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
+  /// Camera controller; ignores repeated detections of the same code and uses the back camera.
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
   );
+  /// Set once a code has been returned so later detections are ignored.
   bool _handled = false;
+  /// Whether the torch (flashlight) is currently on.
   bool _torchOn = false;
 
   @override
@@ -41,6 +45,9 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
     super.dispose();
   }
 
+  /// Handles a detection by popping the screen with the first non-empty barcode value.
+  ///
+  /// Triggers a haptic tap and ignores any further captures once handled.
   void _onDetect(BarcodeCapture capture) {
     if (_handled) return;
     for (final b in capture.barcodes) {
@@ -140,9 +147,13 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
   }
 }
 
+/// Circular translucent icon button used for the close and torch actions.
 class _RoundButton extends StatelessWidget {
+  /// HugeIcons icon data to display.
   final List<List<dynamic>> icon;
+  /// Called when the button is tapped.
   final VoidCallback onTap;
+  /// Whether the button is highlighted with the brand colour (e.g. torch on).
   final bool active;
   const _RoundButton({
     required this.icon,
@@ -170,7 +181,9 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
+/// Paints the dimmed camera surround, with a clear rounded scan window and corner brackets.
 class _ScanOverlayPainter extends CustomPainter {
+  /// Rectangle of the clear scan window, in the painter's coordinate space.
   final Rect window;
   const _ScanOverlayPainter(this.window);
 

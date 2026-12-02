@@ -1,8 +1,8 @@
-import '../../../core/services/fsm_gateway.dart';
-import '../../../core/services/planning_fsm_service.dart';
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mobo_feild_service/shared/widgets/pinned_action_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
@@ -14,69 +14,137 @@ import 'package:mobo_feild_service/shared/widgets/forms/mobo_selector_field.dart
 import 'package:mobo_feild_service/shared/widgets/forms/mobo_bool_field.dart';
 import 'package:mobo_feild_service/shared/widgets/forms/multi_select_tags_dropdown.dart';
 import 'package:mobo_feild_service/shared/widgets/toggles/mobo_checkbox.dart';
-
 import '../services/task_service.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:mobo_feild_service/shared/widgets/pickers/customer_typeahead_field.dart';
 import 'package:mobo_feild_service/shared/widgets/pickers/duration_picker_sheet.dart';
 import 'package:mobo_feild_service/shared/widgets/dialogs/confirm_discard_dialog.dart';
+import 'package:mobo_feild_service/core/services/planning_fsm_service.dart';
+import '../widgets/detail/timesheet_content.dart'
+    show PendingTimesheetLine, showPendingTimesheetSheet;
 
+/// Form for creating a Field Service task (Odoo `project.task`).
+///
+/// Pops with `true` once the task is created. With [odoo20ProjectTask] it
+/// instead creates a plain project task on behalf of a shift form and pops
+/// with that task's details.
 class CreateTaskScreen extends StatefulWidget {
-  const CreateTaskScreen({super.key});
+  /// Odoo 20 only: create a plain `project.task` (the "Create New" of a
+  /// shift's Task field, like the web's Search: Task dialog) instead of a
+  /// visit. Only Title and Project are required, the Field Service-only
+  /// fields are hidden, and the screen pops with the new task as
+  /// `{'id', 'name', 'project_id'}`. Never set on Odoo 17-19.
+  final bool odoo20ProjectTask;
+
+  /// Pre-selected project (`{'id', 'name'}`) for [odoo20ProjectTask].
+  final Map<String, dynamic>? initialProject;
+
+  const CreateTaskScreen({
+    super.key,
+    this.odoo20ProjectTask = false,
+    this.initialProject,
+  });
   @override
   State<CreateTaskScreen> createState() => _CreateTaskScreenState();
 }
 
+/// State for [CreateTaskScreen]: holds the form values, the option lists loaded
+/// from Odoo and the overlay pickers.
 class _CreateTaskScreenState extends State<CreateTaskScreen> {
+  /// Service used for every Odoo call made by this form.
   final _service    = TaskService();
+  /// Key of the form, used to run field validators on submit.
   final _formKey    = GlobalKey<FormState>();
+  /// Scroll controller of the form list.
   final _scrollCtrl = ScrollController();
 
   /// Plain text fields
   final _titleCtrl = TextEditingController();
+  /// Allocated hours as decimal text; recalculated when both planned dates are set.
   final _hoursCtrl = TextEditingController();
+  /// Contact number; filled from the selected customer.
   final _phoneCtrl = TextEditingController();
+  /// Free-text task description.
   final _descriptionCtrl = TextEditingController();
 
   /// Meta lists loaded once
   List<Map<String, dynamic>> _projects   = [];
+  /// Stages of the selected project (`{id, name}` maps).
   List<Map<String, dynamic>> _stages     = [];
+  /// Available worksheet templates.
   List<Map<String, dynamic>> _worksheets = [];
+  /// Users that can be assigned to the task.
   List<Map<String, dynamic>> _users      = [];
+  /// Available task tags.
   List<Map<String, dynamic>> _tags       = [];
 
   /// Selections
   Map<String, dynamic>? _selectedProject;
+  /// Currently selected stage, or null.
   Map<String, dynamic>? _selectedStage;
+  /// Currently selected worksheet template, or null.
   Map<String, dynamic>? _selectedWorksheet;
+  /// Ids of the selected assignees.
   final Set<int> _assigneeIds = {};
+  /// Ids of the selected tags.
   final Set<int> _tagIds      = {};
+  /// Currently selected customer (partner), or null.
   Map<String, dynamic>? _selectedCustomer;
+  /// Selected priority (number of filled stars), capped by [_maxPriority].
   int       _priority     = 0;
   /// Odoo 17/18 only support priority 0-1 (Low/High) vs 0-3 (+Medium/Urgent)
   /// on 19+ — bounds how many stars are selectable so the value saved is
   /// always valid for the connected server. Defaults to 3 until probed.
   int       _maxPriority  = 3;
+  /// Planned start; not used in project-task mode.
   DateTime? _plannedStart;
+  /// Planned end; in project-task mode this is the task deadline.
   DateTime? _plannedEnd;
+  /// Whether the task is flagged as under warranty.
   bool      _underWarranty = false;
 
   /// FSM feature flags — false until confirmed by Odoo settings fetch
   bool _showWorksheetSection = false;
+  /// Whether the "Under Warranty" switch is offered.
   bool _showWarrantySection  = false;
 
+  /// Odoo 20 project-task mode: the web task form's Timesheets tab -- lines
+  /// typed in now and created together with the task. Shown only when the
+  /// selected project uses timesheets.
+  final List<PendingTimesheetLine> _timesheetLines = [];
+  /// Whether the selected project uses timesheets, so the Timesheets section is shown.
+  bool _timesheetsAllowed = false;
+  /// Counter that lets [_checkTimesheets] discard the result of an outdated call.
+  int _timesheetCheck = 0;
+
+  /// Whether the option lists are still loading (shows a loader instead of the form).
   bool _loadingMeta = true;
+  /// Whether the task is being saved (disables the submit button).
   bool _saving      = false;
 
-  bool get _canSubmit =>
-      _titleCtrl.text.trim().isNotEmpty &&
-      _selectedProject != null &&
-      _selectedCustomer != null &&
-      _assigneeIds.isNotEmpty;
+  /// Whether the screen runs in Odoo 20 plain-project-task mode.
+  bool get _projectTaskMode => widget.odoo20ProjectTask;
 
+  /// Whether the required fields are filled: title and project, plus customer
+  /// and at least one assignee outside project-task mode.
+  bool get _canSubmit => _projectTaskMode
+      // A plain project task needs only its title and project (web form).
+      ? _titleCtrl.text.trim().isNotEmpty && _selectedProject != null
+      : _titleCtrl.text.trim().isNotEmpty &&
+            _selectedProject != null &&
+            _selectedCustomer != null &&
+            _assigneeIds.isNotEmpty;
+
+  /// The project the screen opened with: the one handed in by the shift
+  /// form, or the Field Service project it picked itself. Not the user's
+  /// change, so it alone doesn't ask before leaving.
+  int? _startProjectId;
+
+  /// Whether the user has entered anything beyond the initial state, in which
+  /// case leaving asks for confirmation.
   bool get _hasChanges =>
       _titleCtrl.text.trim().isNotEmpty ||
-      _selectedProject != null ||
+      _selectedProject?['id'] != _startProjectId ||
       _selectedCustomer != null ||
       _assigneeIds.isNotEmpty ||
       _tagIds.isNotEmpty ||
@@ -85,8 +153,11 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       _hoursCtrl.text.trim().isNotEmpty ||
       _plannedStart != null ||
       _plannedEnd != null ||
-      _priority > 0;
+      _priority > 0 ||
+      _timesheetLines.isNotEmpty;
 
+  /// Closes the screen, first asking for confirmation when there are unsaved
+  /// changes.
   Future<void> _maybeLeave() async {
     if (!_hasChanges) {
       Navigator.pop(context);
@@ -125,6 +196,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   final _tagLink  = LayerLink();
   OverlayEntry? _tagOverlay;
 
+  /// Shows the project suggestion list under the field, unless a project is
+  /// already selected or the list is already open.
   void _showProjectOverlay() {
     if (_selectedProject != null) return;
     if (_projectOverlay != null) return;
@@ -143,6 +216,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     );
   }
 
+  /// Shows the stage suggestion list (with stage colour dots), unless a stage is
+  /// already selected or the list is already open.
   void _showStageOverlay() {
     if (_selectedStage != null) return;
     if (_stageOverlay != null) return;
@@ -161,6 +236,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     );
   }
 
+  /// Shows the worksheet template suggestion list, unless one is already
+  /// selected or the list is already open.
   void _showWorksheetOverlay() {
     if (_selectedWorksheet != null) return;
     if (_worksheetOverlay != null) return;
@@ -194,6 +271,9 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     _loadMeta();
   }
 
+  /// Runs [onFocus] when [node] gains focus and [onBlur] shortly after it loses
+  /// it; the delay lets a tap on an overlay item register before the overlay
+  /// is removed.
   void _setupFocusListener(FocusNode node,
       {VoidCallback? onFocus, VoidCallback? onBlur}) {
     node.addListener(() {
@@ -226,8 +306,11 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     super.dispose();
   }
 
+  /// Rebuilds the form; used as a text listener so the submit button state
+  /// follows the title.
   void _rebuild() => setState(() {});
 
+  /// Removes every open suggestion overlay.
   void _removeAllOverlays() {
     _projectOverlay?.remove();   _projectOverlay  = null;
     _stageOverlay?.remove();     _stageOverlay    = null;
@@ -236,6 +319,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     _tagOverlay?.remove();       _tagOverlay       = null;
   }
 
+  /// Removes [entry] from the screen and clears its reference through [setter].
   void _removeOverlay(OverlayEntry? entry, void Function(dynamic) setter) {
     entry?.remove();
     setter(null);
@@ -243,9 +327,14 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
   /// ── Load meta ──────────────────────────────────────────────────────────────
 
+  /// Loads the option lists (projects, worksheet templates, users, tags, Field
+  /// Service settings and the maximum priority) in parallel, then pre-selects the
+  /// FSM project and loads its stages. Delegates to [_loadProjectTaskMeta] in
+  /// project-task mode.
   Future<void> _loadMeta() async {
+    if (_projectTaskMode) return _loadProjectTaskMeta();
     final results = await Future.wait([
-      _service.fetchProjects(),
+      _service.fetchProjectOptions(),
       _service.fetchWorksheetTemplates(),
       _service.fetchUsers(),
       _service.fetchTags(),
@@ -254,8 +343,18 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     ]);
     if (!mounted) return;
     final fsmSettings = results[4] as ({bool worksheetEnabled, bool warrantyEnabled});
+    final projectOptions = results[0] as ProjectOptions;
+    // Like Odoo's new Field Service task: its Field Service project is
+    // already filled in (the only kind of project the app works with).
+    final preselected = _selectedProject == null
+        ? projectOptions.preselected
+        : null;
     setState(() {
-      _projects               = results[0] as List<Map<String, dynamic>>;
+      _projects               = projectOptions.projects;
+      if (preselected != null) {
+        _selectedProject      = preselected;
+        _startProjectId       = (preselected['id'] as num).toInt();
+      }
       _stages                 = [];
       _worksheets             = results[1] as List<Map<String, dynamic>>;
       _users                  = results[2] as List<Map<String, dynamic>>;
@@ -266,9 +365,103 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       if (_priority > _maxPriority) _priority = _maxPriority;
       _loadingMeta            = false;
     });
+    if (preselected != null) {
+      _loadStagesForProject((preselected['id'] as num).toInt());
+    }
   }
 
+  /// Odoo 20 project-task mode: the Field Service project (the app works
+  /// with no other), the project's own task stages, users and project tags;
+  /// the project handed in by the shift form pre-selected, else Field
+  /// Service.
+  Future<void> _loadProjectTaskMeta() async {
+    final results = await Future.wait([
+      PlanningFsmService.projectOptions(),
+      _service.fetchUsers(),
+      _service.fetchProjectTags(),
+    ]);
+    if (!mounted) return;
+    final options = results[0] as ProjectOptions;
+    final projects = List.of(options.projects);
+    Map<String, dynamic>? selected = options.preselected;
+    final initial = widget.initialProject;
+    if (initial != null && initial['id'] != null) {
+      // A shift already in another project keeps it for its new task.
+      selected = projects.firstWhere(
+        (p) => p['id'] == initial['id'],
+        orElse: () {
+          final synthetic = {'id': initial['id'], 'name': initial['name'] ?? ''};
+          projects.insert(0, synthetic);
+          return synthetic;
+        },
+      );
+    }
+    setState(() {
+      _projects = projects;
+      _users = results[1] as List<Map<String, dynamic>>;
+      _tags = results[2] as List<Map<String, dynamic>>;
+      _worksheets = [];
+      _showWorksheetSection = false;
+      _showWarrantySection = false;
+      // project.task has Low / Medium / High / Urgent on Odoo 20.
+      _maxPriority = 3;
+      _selectedProject = selected;
+      _startProjectId =
+          selected == null ? null : (selected['id'] as num).toInt();
+      _loadingMeta = false;
+    });
+    if (selected != null) {
+      _loadStagesForProject((selected['id'] as num).toInt());
+    }
+  }
+
+  /// Odoo 20 project-task mode: whether the selected project gets the
+  /// Timesheets section. Lines already typed in can't be kept for a project
+  /// without timesheets, so they are removed -- and the user is told.
+  Future<void> _checkTimesheets(int? projectId) async {
+    final check = ++_timesheetCheck;
+    final allowed =
+        projectId != null && await _service.projectAllowsTimesheets(projectId);
+    if (!mounted || check != _timesheetCheck) return;
+    final dropped = allowed ? 0 : _timesheetLines.length;
+    setState(() {
+      _timesheetsAllowed = allowed;
+      if (!allowed) _timesheetLines.clear();
+    });
+    if (dropped > 0) {
+      CustomSnackbar.showInfo(
+        context,
+        'This project does not use timesheets, so the time entries were removed.',
+      );
+    }
+  }
+
+  /// Opens the timesheet sheet and appends the entered line to the pending lines.
+  Future<void> _addTimesheetLine() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final line = await showPendingTimesheetSheet(context, isDark: isDark);
+    if (line != null && mounted) setState(() => _timesheetLines.add(line));
+  }
+
+  /// Opens the timesheet sheet for the pending line at [index] and replaces it
+  /// with the edited result.
+  Future<void> _editTimesheetLine(int index) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final line = await showPendingTimesheetSheet(
+      context,
+      isDark: isDark,
+      existing: _timesheetLines[index],
+    );
+    if (line != null && mounted) {
+      setState(() => _timesheetLines[index] = line);
+    }
+  }
+
+  /// Loads the stages of [projectId] (the project's task stages in project-task
+  /// mode) and keeps the current stage if it still exists, otherwise selects the
+  /// first one. With a null project the stage list and selection are cleared.
   Future<void> _loadStagesForProject(int? projectId) async {
+    if (_projectTaskMode) _checkTimesheets(projectId);
     if (projectId == null) {
       setState(() {
         _stages = [];
@@ -277,7 +470,9 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
       });
       return;
     }
-    final stages = await _service.fetchStageObjects(projectId: projectId);
+    final stages = _projectTaskMode
+        ? await _service.fetchProjectTaskStages(projectId)
+        : await _service.fetchStageObjects(projectId: projectId);
     if (!mounted) return;
     setState(() {
       _stages = stages;
@@ -296,6 +491,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
   /// ── Filter helpers
 
+  /// Returns the entries of [list] whose `name` contains [q], ignoring case; the
+  /// whole list when [q] is blank.
   List<Map<String, dynamic>> _filterList(
       List<Map<String, dynamic>> list, String q) {
     if (q.trim().isEmpty) return list;
@@ -309,6 +506,10 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
   /// ── Simple overlay (single-select: project / stage / worksheet / assignee) ─
 
+  /// Shows a single-select dropdown list anchored to [link]. [onSelect] receives
+  /// the tapped item, [overlayRef] receives the created entry so the caller can
+  /// remove it later, and [colorFn] optionally maps an item name to a leading
+  /// colour dot. Does nothing when [items] is empty.
   void _showSimpleOverlay({
     required LayerLink link,
     required void Function(OverlayEntry) overlayRef,
@@ -391,7 +592,10 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     Overlay.of(context).insert(entry);
   }
 
-  /// ── Date picker
+  // ── Date picker
+  /// Lets the user pick a date and then a time for the planned start
+  /// ([isStart] true) or end. Rejects a start after the end (or the reverse) with
+  /// a warning, and recalculates the allocated hours when valid.
   Future<void> _pickDateTime({required bool isStart}) async {
     final init = (isStart ? _plannedStart : _plannedEnd) ?? DateTime.now();
     final date = await showDatePicker(
@@ -499,6 +703,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     });
   }
 
+  /// Sets the allocated hours to the planned start-to-end duration, when both
+  /// dates are set and in order.
   void _recalcHours() {
     if (_plannedStart == null || _plannedEnd == null) return;
     if (_plannedEnd!.isBefore(_plannedStart!)) return;
@@ -512,6 +718,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         : _preciseHoursText(hours);
   }
 
+  /// Formats [hours] with up to four decimals and no trailing zeros, so short
+  /// durations keep their exact minute count.
   static String _preciseHoursText(double hours) {
     var text = hours.toStringAsFixed(4);
     while (text.endsWith('0')) {
@@ -521,7 +729,10 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     return text;
   }
 
-  /// ── Submit
+  // ── Submit
+  /// Validates the form and creates the task, then closes the screen with `true`.
+  /// On failure the server's own error message is shown. In project-task mode
+  /// the work is delegated to [_submitProjectTask].
   Future<void> _submit() async {
     if (!_canSubmit || _saving) return;
     if (!_formKey.currentState!.validate()) return;
@@ -534,37 +745,44 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     }
     setState(() => _saving = true);
     final hours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
-    final id = await _service.createTask(
-      name:                _titleCtrl.text.trim(),
-      projectId:           (_selectedProject!['id'] as num).toInt(),
-      stageId:             _selectedStage != null
-          ? (_selectedStage!['id'] as num).toInt()
-          : null,
-      assigneeIds:         _assigneeIds.toList(),
-      plannedDateBegin:    _plannedStart,
-      plannedDateEnd:      _plannedEnd,
-      allocatedHours:      hours,
-      tagIds:              _tagIds.toList(),
-      partnerId:           _selectedCustomer != null
-          ? (_selectedCustomer!['id'] as num).toInt()
-          : null,
-      underWarranty:       _underWarranty,
-      worksheetTemplateId: _selectedWorksheet != null
-          ? (_selectedWorksheet!['id'] as num).toInt()
-          : null,
-      description:         _descriptionCtrl.text.trim(),
-      priority:            _priority,
-    );
+    if (_projectTaskMode) return _submitProjectTask(hours);
+    int? id;
+    try {
+      id = await _service.createTask(
+        name:                _titleCtrl.text.trim(),
+        projectId:           (_selectedProject!['id'] as num).toInt(),
+        stageId:             _selectedStage != null
+            ? (_selectedStage!['id'] as num).toInt()
+            : null,
+        assigneeIds:         _assigneeIds.toList(),
+        plannedDateBegin:    _plannedStart,
+        plannedDateEnd:      _plannedEnd,
+        allocatedHours:      hours,
+        tagIds:              _tagIds.toList(),
+        partnerId:           _selectedCustomer != null
+            ? (_selectedCustomer!['id'] as num).toInt()
+            : null,
+        underWarranty:       _underWarranty,
+        worksheetTemplateId: _selectedWorksheet != null
+            ? (_selectedWorksheet!['id'] as num).toInt()
+            : null,
+        description:         _descriptionCtrl.text.trim(),
+        priority:            _priority,
+      );
+    } catch (e) {
+      TaskService.lastCreateError = e.toString();
+    } finally {
+      // Always release the button, whatever happened above.
+      if (mounted) setState(() => _saving = false);
+    }
     if (!mounted) return;
-    setState(() => _saving = false);
     if (id != null) {
       CustomSnackbar.showSuccess(context, 'Task created successfully');
       Navigator.pop(context, true);
     } else {
-      /// On Odoo 20 the server says why (e.g. no right to create visits).
-      final reason = FsmGateway.isPlanningCached
-          ? PlanningFsmService.lastCreateError
-          : null;
+      // Show the server's own reason (e.g. a missing right, a validation
+      // rule) instead of a bare "failed" so the cause is actionable.
+      final reason = TaskService.lastCreateError;
       CustomSnackbar.showError(
         context,
         reason == null || reason.isEmpty
@@ -574,12 +792,61 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     }
   }
 
+  /// Odoo 20 project-task mode: create the `project.task` and hand it back
+  /// to the shift form that opened this screen.
+  Future<void> _submitProjectTask(double hours) async {
+    final project = _selectedProject!;
+    final projectId = (project['id'] as num).toInt();
+    final name = _titleCtrl.text.trim();
+    final id = await _service.createOdoo20ProjectTask(
+      name: name,
+      projectId: projectId,
+      stageId: _selectedStage != null
+          ? (_selectedStage!['id'] as num).toInt()
+          : null,
+      assigneeIds: _assigneeIds.toList(),
+      partnerId: _selectedCustomer != null
+          ? (_selectedCustomer!['id'] as num).toInt()
+          : null,
+      deadline: _plannedEnd,
+      allocatedHours: hours,
+      tagIds: _tagIds.toList(),
+      description: _descriptionCtrl.text.trim(),
+      priority: _priority,
+      timesheetLines: _timesheetsAllowed
+          ? [for (final l in _timesheetLines) l.toVals(projectId: projectId)]
+          : const [],
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (id == null) {
+      final reason = TaskService.lastCreateError;
+      CustomSnackbar.showError(
+        context,
+        reason == null || reason.isEmpty
+            ? 'Failed to create task. Please try again.'
+            : reason.split('\n').first,
+      );
+      return;
+    }
+    CustomSnackbar.showSuccess(context, 'Task created successfully');
+    Navigator.pop(context, {
+      'id': id,
+      'name': name,
+      'project_id': [projectId, project['name']?.toString() ?? ''],
+    });
+  }
+
   /// ── Build
 
+  /// Builds the form (General, Information, Description, Schedule and, in
+  /// project-task mode, Timesheets sections) with a pinned Create button. A back
+  /// gesture goes through [_maybeLeave], and tapping outside a field closes any
+  /// open overlay.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg     = isDark ? AppColors.scaffoldDark : const Color(0xFFF2F3F7);
+    final bg     = isDark ? Colors.grey[900]! : const Color(0xFFF3F3F3);
 
     return PopScope(
       canPop: false,
@@ -613,8 +880,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         ),
         body: SafeArea(top: false, child: _loadingMeta
             ? const Center(
-                child: CircularProgressIndicator(
-                    color: primaryColor, strokeWidth: 2.5))
+                child: MoboLoader(color: primaryColor))
             : Column(
                 children: [
                   Expanded(
@@ -673,7 +939,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                         const SizedBox(height: 16),
                         MultiSelectTagsDropdown(
                           label: 'Assigned to',
-                          isRequired: true,
+                          isRequired: !_projectTaskMode,
                           isDark: isDark,
                           title: 'Select Assignees',
                           hintText: 'Select assignees...',
@@ -712,7 +978,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                                 });
                               },
                             ),
-                            isRequired: true),
+                            isRequired: !_projectTaskMode),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -736,14 +1002,16 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                             hintText: 'Search worksheet...',
                           ),
                         ],
-                        const SizedBox(height: 16),
-                        MoboFormField(
-                          label: 'Contact Number',
-                          isDark: isDark,
-                          controller: _phoneCtrl,
-                          hintText: 'Phone number',
-                          keyboardType: TextInputType.phone,
-                        ),
+                        if (!_projectTaskMode) ...[
+                          const SizedBox(height: 16),
+                          MoboFormField(
+                            label: 'Contact Number',
+                            isDark: isDark,
+                            controller: _phoneCtrl,
+                            hintText: 'Phone number',
+                            keyboardType: TextInputType.phone,
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         MultiSelectTagsDropdown(
                           label: 'Tags',
@@ -795,19 +1063,23 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                       isDark: isDark,
                       title: 'Schedule',
                       children: [
+                        // A plain Odoo 20 task has a Deadline, no planned
+                        // start (web form).
+                        if (!_projectTaskMode) ...[
+                          MoboSelectorField(
+                            label: 'Planned Start',
+                            isDark: isDark,
+                            prefixIcon: HugeIcons.strokeRoundedCalendar03,
+                            displayValue: _plannedStart == null
+                                ? null
+                                : _formatDateTime(_plannedStart!),
+                            hintText: 'Select date & time',
+                            onTap: () => _pickDateTime(isStart: true),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         MoboSelectorField(
-                          label: 'Planned Start',
-                          isDark: isDark,
-                          prefixIcon: HugeIcons.strokeRoundedCalendar03,
-                          displayValue: _plannedStart == null
-                              ? null
-                              : _formatDateTime(_plannedStart!),
-                          hintText: 'Select date & time',
-                          onTap: () => _pickDateTime(isStart: true),
-                        ),
-                        const SizedBox(height: 16),
-                        MoboSelectorField(
-                          label: 'Planned End',
+                          label: _projectTaskMode ? 'Deadline' : 'Planned End',
                           isDark: isDark,
                           prefixIcon: HugeIcons.strokeRoundedCalendar03,
                           displayValue: _plannedEnd == null
@@ -829,27 +1101,16 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
                         ),
                       ],
                     ),
+                    if (_projectTaskMode && _timesheetsAllowed) ...[
+                      const SizedBox(height: 16),
+                      _timesheetsSection(isDark),
+                    ],
                           const SizedBox(height: 8),
                         ],
                       ),
                     ),
                   ),
-                  Container(
-                    padding: EdgeInsets.fromLTRB(
-                      16, 12, 16,
-                      12 + MediaQuery.of(context).padding.bottom,
-                    ),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      border: Border(
-                        top: BorderSide(
-                          color: isDark ? Colors.white12 : Colors.black12,
-                          width: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: _createButton(isDark),
-                  ),
+                  PinnedActionBar(child: _createButton(isDark)),
                 ],
               )),
       ),
@@ -858,6 +1119,170 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   }
 
 
+  /// Odoo 20 project-task mode: the task's Timesheets (web: the task form's
+  /// Timesheets tab -- Date, Employee, Description, Time Spent). Saved
+  /// together with the task.
+  Widget _timesheetsSection(bool isDark) {
+    final muted = isDark ? Colors.white54 : Colors.black45;
+    final total = _timesheetLines.fold<double>(0, (sum, l) => sum + l.hours);
+    final allocated = double.tryParse(_hoursCtrl.text.trim()) ?? 0;
+
+    return MoboSectionCard(
+      isDark: isDark,
+      title: 'Timesheets',
+      children: [
+        if (_timesheetLines.isEmpty)
+          Text(
+            'No time recorded yet.',
+            style: TextStyle(
+              fontSize: 13,
+              fontStyle: FontStyle.italic,
+              color: muted,
+            ),
+          )
+        else ...[
+          for (var i = 0; i < _timesheetLines.length; i++)
+            _timesheetRow(i, isDark),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, left: 4, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Time Spent',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                  ),
+                ),
+                Text(
+                  allocated > 0
+                      ? '${_hoursLabel(total)} of ${_hoursLabel(allocated)}'
+                      : _hoursLabel(total),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: allocated > 0 && total > allocated
+                        ? AppColors.error
+                        : (isDark ? Colors.white : Colors.black87),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        SizedBox(
+          width: double.infinity,
+          height: 44,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: primaryColor,
+              side: const BorderSide(color: primaryColor, width: 1.5),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: _addTimesheetLine,
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: const Text(
+              'Add a line',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Builds the card of the pending timesheet line at [index]: tap to edit, with
+  /// a remove button.
+  Widget _timesheetRow(int index, bool isDark) {
+    final line = _timesheetLines[index];
+    final details = [
+      line.dateLabel,
+      if (line.description.isNotEmpty) line.description,
+    ].join('  ·  ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.inputFill(isDark),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _editTimesheetLine(index),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        line.employeeName.isNotEmpty
+                            ? line.employeeName
+                            : 'Your employee',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        details,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  line.durationLabel,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: primaryColor,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Remove',
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: isDark ? Colors.white54 : Colors.black45,
+                  ),
+                  onPressed: () =>
+                      setState(() => _timesheetLines.removeAt(index)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "2h 30m", like every other duration in the app.
+  static String _hoursLabel(double hours) {
+    final minutes = (hours * 60).round();
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    if (h == 0) return '${m}m';
+    if (m == 0) return '${h}h';
+    return '${h}h ${m}m';
+  }
+
+  /// Builds the tappable priority stars; tapping the last filled star clears the
+  /// priority.
   Widget _priorityStars(bool isDark) {
     return Row(
       children: List.generate(_maxPriority, (i) {
@@ -881,6 +1306,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   }
 
 
+  /// Opens the duration picker and stores the chosen hours as allocated time.
   Future<void> _pickAllocatedHours() async {
     final currentHours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
     final hours = await DurationPickerSheet.pickHours(
@@ -893,6 +1319,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     }
   }
 
+  /// Allocated time as `Xh Ym`, or `0.00` when empty.
   String get _formattedAllocatedHours {
     final hours = double.tryParse(_hoursCtrl.text.trim()) ?? 0.0;
     final totalMinutes = (hours * 60).round();
@@ -906,45 +1333,48 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
 
 
+  /// Inactive submit fill: #BDBDBD (grey[700] in dark), white label.
+  Color _disabledFill(bool isDark) =>
+      isDark ? Colors.grey[700]! : const Color(0xFFBDBDBD);
+
+  /// Builds the Create Task button: grey while the form is incomplete, brand
+  /// colour when ready or saving, with a loading label while saving.
   Widget _createButton(bool isDark) {
     final enabled = _canSubmit && !_saving;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       width: double.infinity,
-      height: 52,
+      height: 48,
       decoration: BoxDecoration(
-        color: enabled ? primaryColor : AppColors.buttonDisabledBg(isDark),
-        borderRadius: BorderRadius.circular(14),
+        // Mobo while saving too: grey only means "form not complete".
+        color: (enabled || _saving) ? primaryColor : _disabledFill(isDark),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           onTap: enabled ? _submit : null,
           child: Center(
             child: _saving
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                        color: Colors.white, strokeWidth: 2.2))
+                ? const ButtonLoading(label: 'Creating...')
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.add_task_rounded,
-                          size: 20,
-                          color: enabled
-                              ? Colors.white
-                              : AppColors.buttonDisabledFg),
+                      // The line-style "add" icon the Event app's Create button
+                      // uses (its calendar-add), here the task-add one.
+                      const HugeIcon(
+                        icon: HugeIcons.strokeRoundedTaskAdd01,
+                        color: Colors.white,
+                        size: 25,
+                      ),
                       const SizedBox(width: 8),
-                      Text('Create Task',
+                      const Text('Create Task',
                           style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: enabled
-                                  ? Colors.white
-                                  : AppColors.buttonDisabledFg)),
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white)),
                     ],
                   ),
           ),
@@ -953,6 +1383,8 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     );
   }
 
+  /// Wraps [child] with a small label above it, adding a red asterisk when
+  /// [isRequired].
   Widget _labeled(bool isDark, String label, Widget child, {bool isRequired = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -974,13 +1406,16 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
         ],
       );
 
+  /// Rounded, filled decoration shared by input-like containers.
   BoxDecoration _fieldDeco(bool isDark) => BoxDecoration(
         color: AppColors.inputFill(isDark),
         borderRadius: BorderRadius.circular(10),
       );
 
+  /// Colour associated with the stage called [name].
   Color _stageColor(String name) => TaskStatusColors.forStage(name);
 
+  /// Formats [dt] as `dd/MM/yyyy  HH:mm`.
   String _formatDateTime(DateTime dt) {
     return '${dt.day.toString().padLeft(2, '0')}/'
         '${dt.month.toString().padLeft(2, '0')}/'
@@ -990,11 +1425,19 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   }
 }
 
+/// Searchable checkbox list for choosing several tags, with Cancel and Add
+/// buttons. Not currently used by the form, which relies on
+/// `MultiSelectTagsDropdown`.
 class _TagCheckboxPanel extends StatefulWidget {
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// All selectable tags (`{id, name}` maps).
   final List<Map<String, dynamic>> allTags;
+  /// Ids checked when the panel opens.
   final Set<int> initialSelected;
+  /// Called with the checked ids when the user taps Add.
   final ValueChanged<Set<int>> onAdd;
+  /// Called when the user taps Cancel.
   final VoidCallback onCancel;
 
   const _TagCheckboxPanel({
@@ -1009,9 +1452,13 @@ class _TagCheckboxPanel extends StatefulWidget {
   State<_TagCheckboxPanel> createState() => _TagCheckboxPanelState();
 }
 
+/// State for [_TagCheckboxPanel]: holds the pending selection and the filtered list.
 class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
+  /// Ids currently checked but not yet confirmed with Add.
   late Set<int> _pending;
+  /// Entries matching the current search text.
   late List<Map<String, dynamic>> _filtered;
+  /// Controller of the search box.
   final _searchCtrl = TextEditingController();
 
   @override
@@ -1027,6 +1474,7 @@ class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
     super.dispose();
   }
 
+  /// Narrows the list to the entries whose name contains [q], ignoring case.
   void _filter(String q) => setState(() {
         _filtered = q.trim().isEmpty
             ? List.from(widget.allTags)
@@ -1037,6 +1485,7 @@ class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
                 .toList();
       });
 
+  /// Builds the search box, the scrollable checkbox list and the Cancel / Add row.
   @override
   Widget build(BuildContext context) {
     final isDark  = widget.isDark;
@@ -1078,7 +1527,7 @@ class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
           ),
           Divider(height: 1, thickness: 1, color: divClr),
 
-          /// Fixed-height scrollable list
+          // Fixed-height scrollable list
           SizedBox(
             height: 210,
             child: _filtered.isEmpty
@@ -1131,7 +1580,7 @@ class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
 
           Divider(height: 1, thickness: 1, color: divClr),
 
-          /// Cancel / Add buttons
+          // Cancel / Add buttons
           Container(
             color: cardBg,
             child: Row(
@@ -1178,11 +1627,19 @@ class _TagCheckboxPanelState extends State<_TagCheckboxPanel> {
   }
 }
 
+/// Searchable checkbox list for choosing several assignees, with Cancel and Add
+/// buttons. Not currently used by the form, which relies on
+/// `MultiSelectTagsDropdown`.
 class _AssigneeCheckboxPanel extends StatefulWidget {
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// All selectable users (`{id, name}` maps).
   final List<Map<String, dynamic>> allUsers;
+  /// Ids checked when the panel opens.
   final Set<int> initialSelected;
+  /// Called with the checked ids when the user taps Add.
   final ValueChanged<Set<int>> onAdd;
+  /// Called when the user taps Cancel.
   final VoidCallback onCancel;
 
   const _AssigneeCheckboxPanel({
@@ -1197,9 +1654,14 @@ class _AssigneeCheckboxPanel extends StatefulWidget {
   State<_AssigneeCheckboxPanel> createState() => _AssigneeCheckboxPanelState();
 }
 
+/// State for [_AssigneeCheckboxPanel]: holds the pending selection and the
+/// filtered list.
 class _AssigneeCheckboxPanelState extends State<_AssigneeCheckboxPanel> {
+  /// Ids currently checked but not yet confirmed with Add.
   late Set<int> _pending;
+  /// Entries matching the current search text.
   late List<Map<String, dynamic>> _filtered;
+  /// Controller of the search box.
   final _searchCtrl = TextEditingController();
 
   @override
@@ -1215,6 +1677,7 @@ class _AssigneeCheckboxPanelState extends State<_AssigneeCheckboxPanel> {
     super.dispose();
   }
 
+  /// Narrows the list to the users whose name contains [q], ignoring case.
   void _filter(String q) => setState(() {
         _filtered = q.trim().isEmpty
             ? List.from(widget.allUsers)
@@ -1225,6 +1688,8 @@ class _AssigneeCheckboxPanelState extends State<_AssigneeCheckboxPanel> {
                 .toList();
       });
 
+  /// Builds the search box, the scrollable checkbox list (with avatar initials) and
+  /// the Cancel / Add row.
   @override
   Widget build(BuildContext context) {
     final isDark  = widget.isDark;
@@ -1265,7 +1730,7 @@ class _AssigneeCheckboxPanelState extends State<_AssigneeCheckboxPanel> {
           ),
           Divider(height: 1, thickness: 1, color: divClr),
 
-          /// Fixed-height scrollable list
+          // Fixed-height scrollable list
           SizedBox(
             height: 210,
             child: _filtered.isEmpty
@@ -1332,7 +1797,7 @@ class _AssigneeCheckboxPanelState extends State<_AssigneeCheckboxPanel> {
 
           Divider(height: 1, thickness: 1, color: divClr),
 
-          /// Cancel / Add buttons
+          // Cancel / Add buttons
           Container(
             color: cardBg,
             child: Row(

@@ -7,11 +7,18 @@ import '../../tasks/pages/task_detail_screen.dart';
 import '../../tasks/services/task_service.dart';
 import 'map_shared_widgets.dart';
 
-/// ── List-view task card ───────────────────────────────────────────────────────
+// ── List-view task card ───────────────────────────────────────────────────────
 
+/// Card for one task in the map screen's list mode.
+///
+/// Shows the title, priority stars, stage badge, customer, deadline (highlighted
+/// when overdue), schedule and address, plus "Show on Map" and open-task actions.
 class MapListTaskCard extends StatefulWidget {
+  /// Task shown by the card.
   final DashboardTask task;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when "Show on Map" is tapped, so the parent can switch to the map and focus this task.
   final VoidCallback onLocate;
 
   const MapListTaskCard({
@@ -25,9 +32,15 @@ class MapListTaskCard extends StatefulWidget {
   State<MapListTaskCard> createState() => _MapListTaskCardState();
 }
 
+/// State for [MapListTaskCard]; tracks whether the full task is being fetched.
 class _MapListTaskCardState extends State<MapListTaskCard> {
+  /// True while the full task is being fetched, which shows a loading state on the open button.
   bool _navLoading = false;
 
+  /// Fetches the full task by id and opens its detail screen.
+  ///
+  /// Ignored while a fetch is already running; does nothing if the task could not
+  /// be loaded.
   Future<void> _openTask() async {
     if (_navLoading) return;
     setState(() => _navLoading = true);
@@ -44,7 +57,7 @@ class _MapListTaskCardState extends State<MapListTaskCard> {
   Widget build(BuildContext context) {
     final task   = widget.task;
     final isDark = widget.isDark;
-    final color  = stageColor(task.stageName);
+    final color  = stageColor(task.statusLabel);
 
     return Container(
       decoration: BoxDecoration(
@@ -100,7 +113,7 @@ class _MapListTaskCardState extends State<MapListTaskCard> {
                   ),
                   const SizedBox(width: 6),
                 ],
-                if (task.stageName.isNotEmpty)
+                if (task.statusLabel.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -108,7 +121,7 @@ class _MapListTaskCardState extends State<MapListTaskCard> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      task.stageName,
+                      task.statusLabel,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

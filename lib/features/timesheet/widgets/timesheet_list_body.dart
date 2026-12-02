@@ -14,11 +14,20 @@ import '../provider/timesheet_list_provider.dart';
 import 'timesheet_card.dart';
 import 'timesheet_shimmer.dart';
 
+/// Body of the Timesheet tab.
+///
+/// Shows, in order of priority: a shimmer while loading, a "not available"
+/// state when the module is missing, an error with retry, an empty state, or the
+/// flat / grouped list. [clearSearch] clears the screen's search field when the
+/// provider resets the search.
 class TimesheetListBody extends StatelessWidget {
+  /// Callback that empties the search field owned by the parent screen.
   final VoidCallback clearSearch;
 
   const TimesheetListBody({super.key, required this.clearSearch});
 
+  /// Builds the widget for the provider's current state; each non-loading branch
+  /// supports pull-to-refresh, which also clears the search.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -50,9 +59,9 @@ class TimesheetListBody extends StatelessWidget {
     }
 
     if (p.error != null) {
-      return CommonErrorWidget(
+      return CommonErrorWidget.forError(
         title: 'Failed to Load Timesheets',
-        message: p.error!,
+        error: p.error!,
         onRetry: () => p.refresh(),
       );
     }
@@ -73,7 +82,8 @@ class TimesheetListBody extends StatelessWidget {
               subtitle: hasFilter
                   ? 'No entries match your current filter'
                   : 'You have no timesheet entries yet',
-              actionLabel: hasFilter ? 'Clear Filter' : 'Retry',
+              isFiltered: hasFilter,
+        actionLabel: 'Retry',
               onAction: hasFilter
                   ? () async {
                       await p.clearFilters();
@@ -106,12 +116,14 @@ class TimesheetListBody extends StatelessWidget {
   }
 }
 
+/// Plain, paged list of timesheet cards.
 class _FlatList extends StatelessWidget {
   final List<TimesheetEntry> entries;
   final bool isDark;
 
   const _FlatList({required this.entries, required this.isDark});
 
+  /// Builds the animated list of cards.
   @override
   Widget build(BuildContext context) {
     return ListView.separated(
@@ -130,6 +142,9 @@ class _FlatList extends StatelessWidget {
   }
 }
 
+/// List split into collapsible groups, each showing its entry count and total
+/// hours. [grouped] maps a group label to its entries; [onChanged] is called
+/// when an entry was edited or deleted.
 class _GroupedList extends StatefulWidget {
   final Map<String, List<TimesheetEntry>> grouped;
   final bool isDark;
@@ -145,15 +160,21 @@ class _GroupedList extends StatefulWidget {
   State<_GroupedList> createState() => _GroupedListState();
 }
 
+/// State for [_GroupedList]; remembers which groups are expanded.
 class _GroupedListState extends State<_GroupedList> {
+  /// Expanded flag per group label; a group missing from the map counts as expanded.
   final Map<String, bool> _expandedGroups = {};
 
+  /// Whether every group is currently expanded.
   bool get _allExpanded =>
       widget.grouped.keys.every((key) => _expandedGroups[key] ?? true);
 
+  /// Whether at least one group is currently expanded.
   bool get _anyExpanded =>
       widget.grouped.keys.any((key) => _expandedGroups[key] ?? true);
 
+  /// Builds the expand/collapse header followed by one expansion tile per group,
+  /// with the group's total time as a trailing label.
   @override
   Widget build(BuildContext context) {
     final sortedKeys = widget.grouped.keys.toList();

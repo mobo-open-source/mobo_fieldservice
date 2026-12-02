@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -15,14 +16,22 @@ import '../../tasks/widgets/task_card.dart';
 /// the same domain per bucket as [EmployeeStatsService.fetchStats] so the
 /// list always matches the number the user tapped.
 class AssigneeTaskListScreen extends StatefulWidget {
+  /// Id of the assigned user (or pseudo-assignee) whose tasks are listed.
   final int userId;
+
+  /// Odoo 20: the Planning resource whose visits to list (see AssigneeModel).
+  final int? resourceId;
+  /// Name shown under the title.
   final String assigneeName;
+  /// Which group of tasks (active, completed, ...) to list.
   final AssigneeTaskBucket bucket;
+  /// Screen title, matching the tile that was tapped.
   final String title;
 
   const AssigneeTaskListScreen({
     super.key,
     required this.userId,
+    this.resourceId,
     required this.assigneeName,
     required this.bucket,
     required this.title,
@@ -33,10 +42,15 @@ class AssigneeTaskListScreen extends StatefulWidget {
       _AssigneeTaskListScreenState();
 }
 
+/// State for [AssigneeTaskListScreen]; loads the tasks and handles refresh and errors.
 class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
+  /// Service used to fetch the assignee's tasks.
   final _service = TaskService();
+  /// Loaded tasks, or null before the first successful load.
   List<TaskModel>? _tasks;
+  /// Whether a load is in progress.
   bool _isLoading = true;
+  /// Whether the last load failed.
   bool _hasError = false;
 
   @override
@@ -45,6 +59,7 @@ class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
     _load();
   }
 
+  /// Loads (or reloads) the assignee's tasks for the chosen bucket, tracking loading and error state.
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
@@ -53,6 +68,7 @@ class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
     try {
       final tasks = await _service.fetchTasksForAssignee(
         userId: widget.userId,
+        resourceId: widget.resourceId,
         bucket: widget.bucket,
       );
       if (!mounted) return;
@@ -108,17 +124,21 @@ class _AssigneeTaskListScreenState extends State<AssigneeTaskListScreen> {
         systemOverlayStyle:
             isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       ),
-      body: SafeArea(top: false, child: RefreshIndicator(
-        color: primaryColor,
-        onRefresh: _load,
-        child: _buildBody(isDark),
-      )),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          color: primaryColor,
+          onRefresh: _load,
+          child: _buildBody(isDark),
+        ),
+      ),
     );
   }
 
+  /// Builds the body for the current state: loader, error with retry, empty state or the task cards.
   Widget _buildBody(bool isDark) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: primaryColor));
+      return const Center(child: MoboLoader(color: primaryColor));
     }
 
     if (_hasError) {

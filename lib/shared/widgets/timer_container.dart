@@ -10,15 +10,25 @@ import 'package:mobo_feild_service/core/const/app_colors.dart';
 /// Entry action buttons. Manages its own pulse animation for the Live
 /// indicator.
 class TimerContainer extends StatefulWidget {
+  /// Project name shown as the card heading.
   final String projectName;
+  /// Optional task name shown under the project name; hidden when null or empty.
   final String? taskName;
+  /// Elapsed time displayed in the large `HH:MM:SS` readout.
   final Duration elapsed;
+  /// Whether the timer is running; the visuals are currently driven by [isPaused] alone.
   final bool isRunning;
+  /// Whether the timer is paused; shows the "Paused" chip and a play icon instead of "Live" and pause.
   final bool isPaused;
+  /// Called when the play/pause button is tapped.
   final VoidCallback onTogglePlayPause;
+  /// Called when the Discard button is tapped.
   final VoidCallback onDiscard;
+  /// Called when the Save Entry button is tapped.
   final VoidCallback onSave;
+  /// Whether to render with the dark-theme colours.
   final bool isDark;
+  /// Whether to draw the card chrome (background, border, shadow, padding); false renders the content bare.
   final bool showBorder;
 
   const TimerContainer({
@@ -39,9 +49,12 @@ class TimerContainer extends StatefulWidget {
   State<TimerContainer> createState() => _TimerContainerState();
 }
 
+/// State for [TimerContainer]; owns the animation that pulses the Live indicator.
 class _TimerContainerState extends State<TimerContainer>
     with SingleTickerProviderStateMixin {
+  /// Repeating controller that drives the Live indicator pulse.
   late AnimationController _pulse;
+  /// Eased 0.5 to 1.0 pulse value derived from [_pulse].
   late Animation<double> _pulseAnim;
 
   @override
@@ -63,11 +76,13 @@ class _TimerContainerState extends State<TimerContainer>
     super.dispose();
   }
 
+  /// Formats [d] as zero-padded `HH:MM:SS`.
   String _fmt(Duration d) {
     String tw(int n) => n.toString().padLeft(2, '0');
     return '${tw(d.inHours)}:${tw(d.inMinutes.remainder(60))}:${tw(d.inSeconds.remainder(60))}';
   }
 
+  /// Builds the card: header with status chip, elapsed-time pill with play/pause button, and Discard / Save Entry buttons.
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
@@ -75,8 +90,10 @@ class _TimerContainerState extends State<TimerContainer>
     final cardBg = AppColors.card(isDark);
     final elapsedBg = AppColors.inputFill(isDark);
     final timeColor = isDark ? Colors.white : AppColors.textPrimary;
-    final saveBg = isDark ? Colors.white : AppColors.textPrimary;
-    final saveFg = isDark ? Colors.black : Colors.white;
+    // Save is the Mobo primary action in both themes (it used to be black,
+    // and white in dark mode).
+    const saveBg = AppColors.primary;
+    const saveFg = Colors.white;
     final statusColor = widget.isPaused
         ? AppColors.taskPlanned
         : AppColors.taskDone;
@@ -274,25 +291,26 @@ class _TimerContainerState extends State<TimerContainer>
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: widget.onDiscard,
-                  icon: Icon(
+                  // Mobo outline beside the Mobo Save (two-button footer).
+                  icon: const Icon(
                     Icons.delete_outline_rounded,
                     size: 16,
-                    color: isDark ? Colors.white60 : Colors.black,
+                    color: AppColors.primary,
                   ),
                   label: Text(
                     'Discard',
                     style: GoogleFonts.manrope(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white60 : Colors.black,
+                      color: AppColors.primary,
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: BorderSide(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.2)
-                          : Colors.black,
+                    side: const BorderSide(
+                      color: AppColors.primary,
+                      width: 1.5,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),

@@ -9,12 +9,18 @@ import '../exceptions/odoo_error_mapper.dart';
 /// Provides automatic error classification, user-friendly messaging, and retry capabilities.
 class OfflineErrorHandler {
   OfflineErrorHandler._();
+  /// Shared singleton instance used throughout the app.
   static final OfflineErrorHandler instance = OfflineErrorHandler._();
 
+  /// Subscription to internet connectivity changes.
   StreamSubscription<bool>? _internetSubscription;
+  /// Subscription to Odoo server reachability changes.
   StreamSubscription<bool>? _serverSubscription;
+  /// Most recent context supplied via [initialize] or [updateContext], used to show snackbars.
   BuildContext? _lastContext;
+  /// Whether the "offline" snackbar is currently showing, so it is not repeated.
   bool _hasShownOfflineSnackbar = false;
+  /// Whether the "server unreachable" snackbar is currently showing, so it is not repeated.
   bool _hasShownServerUnreachableSnackbar = false;
 
   /// Initialize the error handler with connectivity monitoring
@@ -28,8 +34,12 @@ class OfflineErrorHandler {
     _lastContext = context;
   }
 
+  /// Subscribes to internet and server connectivity streams and shows a snackbar on each transition.
+  ///
+  /// The server-unreachable notice is suppressed while the device is offline, since
+  /// the offline notice already explains the problem.
   void _startMonitoring() {
-    /// Listen to internet connectivity changes
+    // Listen to internet connectivity changes
     _internetSubscription?.cancel();
     _internetSubscription = ConnectivityService.instance.onInternetChanged
         .listen((isOnline) {
@@ -43,7 +53,7 @@ class OfflineErrorHandler {
           }
         });
 
-    /// Listen to server connectivity changes
+    // Listen to server connectivity changes
     _serverSubscription?.cancel();
     _serverSubscription = ConnectivityService.instance.onServerChanged.listen((
       isReachable,
@@ -60,24 +70,28 @@ class OfflineErrorHandler {
     });
   }
 
+  /// Shows the offline snackbar if the stored context is still mounted.
   void _showOfflineSnackbar() {
     if (_lastContext != null && _lastContext!.mounted) {
       CustomSnackbar.showOffline(_lastContext!);
     }
   }
 
+  /// Shows a "Back online" info snackbar if the stored context is still mounted.
   void _showBackOnlineSnackbar() {
     if (_lastContext != null && _lastContext!.mounted) {
       CustomSnackbar.showInfo(_lastContext!, 'Back online');
     }
   }
 
+  /// Shows the server-unreachable snackbar if the stored context is still mounted.
   void _showServerUnreachableSnackbar() {
     if (_lastContext != null && _lastContext!.mounted) {
       CustomSnackbar.showServerUnreachable(_lastContext!);
     }
   }
 
+  /// Shows a "connection restored" success snackbar if the stored context is still mounted.
   void _showServerReconnectedSnackbar() {
     if (_lastContext != null && _lastContext!.mounted) {
       CustomSnackbar.showSuccess(_lastContext!, 'Server connection restored');
@@ -93,7 +107,7 @@ class OfflineErrorHandler {
   }) {
     final message = _classifyError(error, fallbackMessage);
 
-    /// Show snackbar based on error type
+    // Show snackbar based on error type
     if (error is NoInternetException) {
       CustomSnackbar.showOffline(context);
     } else if (error is ServerUnreachableException) {
@@ -128,14 +142,14 @@ class OfflineErrorHandler {
       return error.message;
     }
 
-    /// Use OdooErrorMapper for Odoo-specific errors
+    // Use OdooErrorMapper for Odoo-specific errors
     final odooMessage = OdooErrorMapper.toUserMessage(error);
     if (odooMessage !=
         'Unexpected server error. Please try again or contact support.') {
       return odooMessage;
     }
 
-    /// Check error string for common patterns
+    // Check error string for common patterns
     final errorStr = error.toString().toLowerCase();
 
     if (errorStr.contains('socketexception') ||
@@ -187,7 +201,7 @@ class OfflineErrorHandler {
       if (showSnackbar) {
         final message = handleError(context, e, fallbackMessage: errorMessage);
 
-        /// If there's a retry callback and it's a connectivity issue, show retry option
+        // If there's a retry callback and it's a connectivity issue, show retry option
         if (onRetry != null && _isConnectivityError(e)) {
           CustomSnackbar.show(
             context: context,
@@ -227,7 +241,7 @@ class OfflineErrorHandler {
       try {
         attempt++;
 
-        /// Check connectivity before retrying
+        // Check connectivity before retrying
         final hasInternet = await ConnectivityService.instance
             .hasInternetAccess();
         if (!hasInternet) {
@@ -241,7 +255,7 @@ class OfflineErrorHandler {
           rethrow;
         }
 
-        /// Wait before next retry with exponential backoff
+        // Wait before next retry with exponential backoff
         await Future.delayed(delay);
         delay = Duration(
           milliseconds: (delay.inMilliseconds * backoffMultiplier).round(),

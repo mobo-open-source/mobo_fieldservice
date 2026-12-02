@@ -20,6 +20,7 @@ AttendanceStatus checkedInStatus({DateTime? at}) => AttendanceStatus(
 const checkedOutStatus = AttendanceStatus(isCheckedIn: false);
 
 void main() {
+  alreadyStateTests();
   late MockCheckInService mockService;
   late CheckInProvider provider;
 
@@ -292,5 +293,48 @@ void main() {
       provider.reset();
       expect(notified, isTrue);
     });
+  });
+}
+
+/// ── already checked in / out elsewhere ────────────────────────────────────────
+
+void alreadyStateTests() {
+  late MockCheckInService service;
+  late CheckInProvider p;
+
+  setUp(() {
+    service = MockCheckInService();
+    when(() => service.isAttendanceInstalled()).thenAnswer((_) async => true);
+    p = CheckInProvider(service: service);
+  });
+
+  tearDown(() => p.dispose());
+
+  test('checking in when the server already has an open attendance catches up with a notice, not an error', () async {
+    when(() => service.checkIn()).thenAnswer(
+      (_) async => AttendanceStatus(
+        isCheckedIn: true,
+        checkInTime: DateTime(2024, 6, 15, 16, 55),
+        attendanceId: 7,
+        alreadyInState: true,
+      ),
+    );
+    await p.toggle();
+    expect(p.isCheckedIn, isTrue);
+    expect(p.error, isNull);
+    expect(p.notice, contains('already checked in'));
+    p.clearNotice();
+    expect(p.notice, isNull);
+  });
+
+  test('a rejected duplicate check-in (race) also ends in the real state, not an error', () async {
+    when(() => service.checkIn()).thenThrow(
+      Exception('Cannot create new attendance record for X, the employee was already checked in'),
+    );
+    when(() => service.fetchCurrentStatus()).thenAnswer((_) async => checkedInStatus());
+    await p.toggle();
+    expect(p.isCheckedIn, isTrue);
+    expect(p.error, isNull);
+    expect(p.notice, isNotNull);
   });
 }

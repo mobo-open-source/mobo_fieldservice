@@ -5,8 +5,12 @@ import 'package:shimmer/shimmer.dart';
 import '../../model/task_model.dart';
 import 'shimmer_bone.dart';
 
+/// Summary band showing a task's Allocated, Effective, Total and Remaining hours.
+/// Used as the task detail screen's bottom bar, or as an inline card when [isEmbedded].
 class TaskHoursBottomSheet extends StatelessWidget {
+  /// Task whose hour totals are displayed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
 
   /// True when this is placed inline as a card in the landscape left pane
@@ -42,6 +46,8 @@ class TaskHoursBottomSheet extends StatelessWidget {
   }
 
   @override
+  /// Builds the four hour rows; the Remaining row is highlighted with the brand colour.
+  /// Wraps the result in a [SafeArea] unless [isEmbedded].
   Widget build(BuildContext context) {
     final bg = isDark ? AppColors.cardDark : primaryColor.withAlpha(10);
     final labelColor = isDark ? Colors.white54 : Colors.black;
@@ -51,7 +57,7 @@ class TaskHoursBottomSheet extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -74,7 +80,7 @@ class TaskHoursBottomSheet extends StatelessWidget {
         ),
 
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -96,7 +102,7 @@ class TaskHoursBottomSheet extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -124,12 +130,7 @@ class TaskHoursBottomSheet extends StatelessWidget {
                 ? const BorderRadius.vertical(bottom: Radius.circular(14))
                 : null,
           ),
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: isEmbedded ? 20 : 40,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -183,8 +184,11 @@ class TaskHoursBottomSheet extends StatelessWidget {
   }
 }
 
+/// Skeleton counterpart of [TaskHoursBottomSheet] shown while the task loads.
 class TaskHoursBottomSheetShimmer extends StatelessWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Whether the skeleton is an inline card (rounded, no safe-area padding) rather than a bottom bar.
   final bool isEmbedded;
   const TaskHoursBottomSheetShimmer({
     super.key,
@@ -193,6 +197,7 @@ class TaskHoursBottomSheetShimmer extends StatelessWidget {
   });
 
   @override
+  /// Builds the placeholder rows inside a [Shimmer], matching the real sheet's layout.
   Widget build(BuildContext context) {
     final base = isDark ? AppColors.shimmerBaseDark : const Color(0xFFE8E8EC);
     final highlight = isDark
@@ -204,7 +209,7 @@ class TaskHoursBottomSheetShimmer extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -214,7 +219,7 @@ class TaskHoursBottomSheetShimmer extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -224,7 +229,7 @@ class TaskHoursBottomSheetShimmer extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 9),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

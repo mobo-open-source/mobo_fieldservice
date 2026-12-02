@@ -4,6 +4,10 @@ import '../../../../core/const/app_colors.dart';
 import '../../model/employee_model.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
 
+/// Card listing an employee's email and phone as tappable rows.
+///
+/// Tapping a row copies the value to the clipboard and shows a confirmation
+/// snackbar. Renders nothing when the assignee has neither email nor phone.
 class EmployeeContactCard extends StatelessWidget {
   final AssigneeModel assignee;
   final bool isDark;
@@ -80,6 +84,7 @@ class EmployeeContactCard extends StatelessWidget {
   }
 }
 
+/// Single icon + label + value row of [EmployeeContactCard] with a copy affordance.
 class _ContactRow extends StatelessWidget {
   final IconData icon;
   final String label;

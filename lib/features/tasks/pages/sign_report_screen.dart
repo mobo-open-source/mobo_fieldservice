@@ -1,11 +1,20 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
+/// Full-screen web view of the customer-facing "sign report" page of a task.
+///
+/// The Odoo session cookie is injected so the page opens without a login,
+/// navigation is restricted to that page (never the Odoo backend), and the
+/// screen pops with `true` once the signature has been submitted.
 class SignReport extends StatefulWidget {
+  /// Absolute URL of the report / signature page.
   final String url;
+  /// Odoo `session_id` cookie value used to authenticate the web view.
   final String sessionId;
+  /// Name of the task being signed.
   final String taskName;
 
   const SignReport({
@@ -19,7 +28,9 @@ class SignReport extends StatefulWidget {
   State<SignReport> createState() => _SignReportState();
 }
 
+/// State for [SignReport]: tracks loading, signing and closing.
 class _SignReportState extends State<SignReport> {
+  /// Whether the web view is currently loading a page (shows the loader).
   bool _isLoading = true;
 
   @override
@@ -28,6 +39,8 @@ class _SignReportState extends State<SignReport> {
     _injectSessionCookie();
   }
 
+  /// Stores the session cookie for the server host so the web view is already
+  /// logged in when it loads [SignReport.url].
   Future<void> _injectSessionCookie() async {
     final uri = Uri.parse(widget.url);
     await CookieManager.instance().setCookie(
@@ -56,6 +69,8 @@ class _SignReportState extends State<SignReport> {
         path.startsWith('/web/webclient');
   }
 
+  /// Whether the web view may navigate to [target]: same host and port as
+  /// [SignReport.url] and not an Odoo backend page.
   bool _isAllowed(Uri target) {
     final base = Uri.parse(widget.url);
     final sameHost = target.host == base.host && target.port == base.port;
@@ -63,7 +78,9 @@ class _SignReportState extends State<SignReport> {
     return !_isBackend(target);
   }
 
+  /// Set once [_finish] has popped the screen, to avoid popping twice.
   bool _closing = false;
+  /// Set once the signature request has been seen; returned to the caller on pop.
   bool _signed = false;
 
   /// Leaves the screen once signing is over (or the page tried to go to the
@@ -74,6 +91,9 @@ class _SignReportState extends State<SignReport> {
     Navigator.pop(context, _signed);
   }
 
+  /// Builds the app bar and the web view, with a loader overlay while a page
+  /// loads. The web view blocks navigation to disallowed pages and leaves the
+  /// screen when the signature is submitted or the backend is reached.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -151,7 +171,7 @@ class _SignReportState extends State<SignReport> {
             onReceivedError: (c, r, e) => setState(() => _isLoading = false),
           ),
           if (_isLoading)
-            Center(child: CircularProgressIndicator(color: primaryColor)),
+            Center(child: MoboLoader(color: primaryColor)),
         ],
       )),
     );

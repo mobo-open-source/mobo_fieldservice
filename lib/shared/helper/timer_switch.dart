@@ -4,11 +4,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/const/app_colors.dart';
 import '../../core/const/timer_rules.dart';
-import '../../core/services/fsm_gateway.dart';
 import '../../features/dashboard/provider/timesheet_provider.dart';
 import '../../features/timesheet/provider/timesheet_list_provider.dart';
 import '../widgets/snackbars/custom_snackbar.dart';
 
+/// What the user chose to do with a running timer before starting another.
 enum TimerSwitchChoice { saveAndSwitch, discardAndSwitch, cancel }
 
 /// Handles starting a timer while a different one is still running: asks the
@@ -16,11 +16,13 @@ enum TimerSwitchChoice { saveAndSwitch, discardAndSwitch, cancel }
 class TimerSwitch {
   const TimerSwitch._();
 
+  /// Formats [d] as `HH:MM:SS`.
   static String _fmt(Duration d) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}';
   }
 
+  /// Returns today's date as e.g. `Feb 3, 2025`.
   static String _today() {
     const months = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -38,9 +40,11 @@ class TimerSwitch {
     BuildContext context,
     TimesheetProvider tp, {
     required int newTaskId,
+    // Odoo 20: [newTaskId] is a shift (the Shift details page).
+    bool newIsShift = false,
   }) async {
     if (!tp.isTimerRunning) return true;
-    if (tp.activeTaskId == newTaskId) {
+    if (tp.isRunningOn(newTaskId, shift: newIsShift)) {
       // Starting again would overwrite the running timer and lose its time.
       CustomSnackbar.showInfo(
         context,
@@ -77,8 +81,9 @@ class TimerSwitch {
       return true;
     }
 
-    // Save & switch.
-    final planning = FsmGateway.isPlanningCached;
+    // Save & switch. A shift's time is described by the day (its own
+    // name is the shift's), a task's as completed work.
+    final onShift = tp.activeTask?.isShift ?? false;
 
     // Under a minute is saved as one minute.
     final toSave = minimumTimesheet(elapsed);
@@ -86,7 +91,7 @@ class TimerSwitch {
       taskId: otherId,
       timesheetId: timesheetId,
       elapsed: toSave,
-      description: planning ? 'Field Service: ${_today()}' : 'Completed: $otherName',
+      description: onShift ? 'Field Service: ${_today()}' : 'Completed: $otherName',
     );
     if (!ok) {
       if (context.mounted) {
@@ -106,11 +111,15 @@ class TimerSwitch {
   }
 }
 
+/// Dialog shown when a timer is already running, offering to save and switch,
+/// discard and switch, or cancel. Pops with a [TimerSwitchChoice].
 class _SwitchDialog extends StatelessWidget {
   final String taskName;
   final String elapsed;
   const _SwitchDialog({required this.taskName, required this.elapsed});
 
+  /// Builds the dialog with the running task's name, its elapsed time and the
+  /// three actions.
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;

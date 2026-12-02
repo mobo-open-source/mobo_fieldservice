@@ -1,3 +1,4 @@
+import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -23,8 +24,13 @@ String _fmtHours(double hours) {
   return '${h}h ${m}m';
 }
 
+/// Body of the task detail "Subtasks" tab.
+/// Loads the task's child tasks, lists them in a horizontally scrollable table with
+/// a shortcut to open each one, and lets the user add a new subtask.
 class SubtasksContent extends StatefulWidget {
+  /// Parent task whose subtasks are listed.
   final TaskModel task;
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const SubtasksContent({super.key, required this.task, required this.isDark});
 
@@ -32,12 +38,18 @@ class SubtasksContent extends StatefulWidget {
   State<SubtasksContent> createState() => _SubtasksContentState();
 }
 
+/// State for [SubtasksContent]: owns the loaded subtask rows and the navigation spinner.
 class _SubtasksContentState extends State<SubtasksContent> {
+  /// Subtask rows (`id`, `name`) from Odoo, or null until the first load completes.
   List<Map<String, dynamic>>? _subtasks;
+  /// True while the subtasks are being fetched (shows the skeleton).
   bool _loading = true;
+  /// Controller shared by the horizontal scroll view and its always-visible scrollbar.
   final ScrollController _horizontalController = ScrollController();
 
+  /// True while a tapped subtask is being fetched, which blocks further taps.
   bool _navigating = false;
+  /// Id of the subtask being opened, used to show the spinner on its row only.
   int? _navigatingTaskId;
 
   @override
@@ -52,6 +64,7 @@ class _SubtasksContentState extends State<SubtasksContent> {
     super.dispose();
   }
 
+  /// Fetches the subtasks of the current task and refreshes the list.
   Future<void> _load() async {
     setState(() => _loading = true);
     final data = await TaskService().fetchSubtasks(widget.task.id);
@@ -63,6 +76,8 @@ class _SubtasksContentState extends State<SubtasksContent> {
     }
   }
 
+  /// Fetches the full subtask by [taskId] and replaces the current screen with its detail page.
+  /// Shows an error snackbar when the subtask cannot be loaded.
   Future<void> _navigate(int taskId) async {
     if (_navigating) return;
     setState(() {
@@ -87,6 +102,7 @@ class _SubtasksContentState extends State<SubtasksContent> {
     }
   }
 
+  /// Opens the "Add Subtask" bottom sheet; the list reloads after a subtask is created.
   void _showAddSubtaskSheet() {
     showModalBottomSheet(
       context: context,
@@ -102,6 +118,8 @@ class _SubtasksContentState extends State<SubtasksContent> {
   }
 
   @override
+  /// Builds the add header, the total sub-task time line and the subtasks table
+  /// (or the empty card). Shows a skeleton while loading.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
 
@@ -163,23 +181,26 @@ class _SubtasksContentState extends State<SubtasksContent> {
                   thickness: WidgetStateProperty.all(6),
                   radius: const Radius.circular(5),
                   thumbColor: WidgetStateProperty.all(
-                    isDark ? Colors.grey[600] : Colors.grey[400],
+                    isDark ? Colors.grey[500] : AppColors.primary.withValues(alpha: 0.6),
                   ),
                   trackColor: WidgetStateProperty.all(
-                    isDark ? Colors.grey[800] : Colors.grey[100],
+                    isDark ? Colors.grey[800] : Colors.grey[200],
                   ),
                   trackBorderColor: WidgetStateProperty.all(
-                    isDark ? Colors.grey[700] : Colors.grey[100],
+                    isDark ? Colors.grey[700] : Colors.grey[300],
                   ),
                   interactive: true,
-                  crossAxisMargin: 4,
-                  mainAxisMargin: 8,
                 ),
               ),
-              child: SingleChildScrollView(
+              child: Scrollbar(
                 controller: _horizontalController,
-                scrollDirection: Axis.horizontal,
-                child: Container(
+                thumbVisibility: true,
+                trackVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.cardDark : Colors.white,
                     borderRadius: BorderRadius.circular(6),
@@ -268,10 +289,7 @@ class _SubtasksContentState extends State<SubtasksContent> {
                                                 width: 14,
                                                 height: 14,
                                                 child:
-                                                    CircularProgressIndicator(
-                                                  color: Colors.white,
-                                                  strokeWidth: 2,
-                                                ),
+                                                    MoboLoader(color: Colors.white),
                                               )
                                             : const Icon(
                                                 Icons.arrow_forward_ios_rounded,
@@ -293,10 +311,12 @@ class _SubtasksContentState extends State<SubtasksContent> {
               ),
             ),
           ),
+          ),
       ],
     );
   }
 
+  /// Builds a table header cell showing [text].
   TableCell _headerCell(String text, bool isDark) => TableCell(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -311,6 +331,7 @@ class _SubtasksContentState extends State<SubtasksContent> {
         ),
       );
 
+  /// Builds a table body cell showing [text], optionally tinted with [color].
   TableCell _dataCell(String text, bool isDark, {Color? color}) => TableCell(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -328,11 +349,15 @@ class _SubtasksContentState extends State<SubtasksContent> {
       );
 }
 
-/// ── Add Subtask Bottom Sheet ──────────────────────────────────────────────────
+// ── Add Subtask Bottom Sheet ──────────────────────────────────────────────────
 
+/// Bottom sheet form that creates a subtask (name and optional description) under [parentTask].
 class _AddSubtaskSheet extends StatefulWidget {
+  /// Task the new subtask is created under; its project is reused.
   final TaskModel parentTask;
+  /// Whether the dark theme colours are used.
   final bool isDark;
+  /// Called after the subtask has been created successfully.
   final VoidCallback onCreated;
 
   const _AddSubtaskSheet({
@@ -345,10 +370,15 @@ class _AddSubtaskSheet extends StatefulWidget {
   State<_AddSubtaskSheet> createState() => _AddSubtaskSheetState();
 }
 
+/// State for [_AddSubtaskSheet]: holds the form controllers and the saving flag.
 class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
+  /// Controller for the required task name field.
   final _nameCtrl = TextEditingController();
+  /// Controller for the optional description field.
   final _descCtrl = TextEditingController();
+  /// Key used to validate the form before saving.
   final _formKey = GlobalKey<FormState>();
+  /// True while the create request is in flight (disables the buttons).
   bool _saving = false;
 
   @override
@@ -364,8 +394,12 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
     super.dispose();
   }
 
+  /// Whether the Create button is enabled, i.e. a non-blank name has been entered.
   bool get _canSubmit => _nameCtrl.text.trim().isNotEmpty;
 
+  /// Validates the form and creates the subtask on the server.
+  /// On success closes the sheet and notifies [onCreated]; on failure shows the
+  /// server's first error line (or a generic message).
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
@@ -385,27 +419,46 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
       widget.onCreated();
       CustomSnackbar.showSuccess(context, 'Subtask created successfully');
     } else {
-      CustomSnackbar.showError(context, 'Failed to create subtask. Please try again.');
+      // Show the real reason -- notably the "took too long, check the list
+      // before trying again" notice, which a bare "try again" would contradict
+      // and invite a duplicate.
+      final reason = TaskService.lastCreateError;
+      CustomSnackbar.showError(
+        context,
+        reason == null || reason.isEmpty
+            ? 'Failed to create subtask. Please try again.'
+            : reason.split('\n').first,
+      );
     }
   }
 
   @override
+  /// Builds the sheet: name and description fields plus the Cancel/Create buttons.
   Widget build(BuildContext context) {
     final isDark = widget.isDark;
-    final borderColor = isDark ? Colors.white24 : Colors.grey.shade300;
     final fillColor = AppColors.inputFill(isDark);
 
     return TaskFormSheetShell(
       isDark: isDark,
       title: 'Add Subtask',
       subtitle: widget.parentTask.name,
+      spacingAfterTitleRow: 14,
+      filledCloseButton: false,
       child: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-                  /// Name field
+                  // Grey separator under the header
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: isDark ? Colors.white12 : Colors.grey.shade300,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Name field
                   Text.rich(
                     TextSpan(
                       text: 'Task Name',
@@ -465,7 +518,7 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
                   ),
                   const SizedBox(height: 14),
 
-                  /// Description field
+                  // Description field
                   Text.rich(
                     TextSpan(
                       text: 'Description',
@@ -517,27 +570,31 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
                   ),
                   const SizedBox(height: 20),
 
-                  /// Action buttons
+                  // Action buttons
                   Row(
                     children: [
                       Expanded(
                         child: SizedBox(
-                          height: 52,
+                          height: 48,
                           child: OutlinedButton(
                             onPressed:
                                 _saving ? null : () => Navigator.pop(context),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor:
-                                  isDark ? Colors.white70 : Colors.black54,
-                              side: BorderSide(color: borderColor),
+                              foregroundColor: primaryColor,
+                              backgroundColor:
+                                  isDark ? Colors.transparent : Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 12),
+                              side: const BorderSide(
+                                  color: primaryColor, width: 1.5),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: const Text(
                               'Cancel',
                               style: TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w600),
+                                  fontSize: 16, fontWeight: FontWeight.w500),
                             ),
                           ),
                         ),
@@ -545,33 +602,34 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: SizedBox(
-                          height: 52,
+                          height: 48,
                           child: ElevatedButton(
                             onPressed: (_saving || !_canSubmit) ? null : _save,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: primaryColor,
                               foregroundColor: Colors.white,
-                              disabledBackgroundColor: AppColors.buttonDisabledBg(isDark),
-                              disabledForegroundColor: AppColors.buttonDisabledFg,
+                              // Inactive: #BDBDBD + white text (grey[700] in
+                              // dark); Mobo while creating.
+                              disabledBackgroundColor: _saving
+                                  ? primaryColor
+                                  : isDark
+                                  ? const Color(0xFF616161)
+                                  : const Color(0xFFBDBDBD),
+                              disabledForegroundColor: Colors.white,
                               elevation: 0,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 12),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: _saving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
-                                    ),
-                                  )
+                                ? const ButtonLoading(label: 'Creating...')
                                 : const Text(
                                     'Create',
                                     style: TextStyle(
                                         fontSize: 15,
-                                        fontWeight: FontWeight.w600),
+                                        fontWeight: FontWeight.bold),
                                   ),
                           ),
                         ),
@@ -585,7 +643,9 @@ class _AddSubtaskSheetState extends State<_AddSubtaskSheet> {
   }
 }
 
+/// Skeleton shown while the subtasks tab loads, mimicking the table rows.
 class _SubtasksShimmer extends StatelessWidget {
+  /// Whether the dark theme colours are used.
   final bool isDark;
   const _SubtasksShimmer({required this.isDark});
 

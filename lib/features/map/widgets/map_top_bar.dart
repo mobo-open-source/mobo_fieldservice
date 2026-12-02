@@ -5,11 +5,15 @@ import '../../../core/const/app_colors.dart';
 import '../provider/map_provider.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
-/// ── Map / List view toggle button ─────────────────────────────────────────────
+// ── Map / List view toggle button ─────────────────────────────────────────────
 
+/// Small pill button that switches between map and list mode, labelled with the mode it will switch to.
 class MapViewToggle extends StatelessWidget {
+  /// Whether the map mode is currently shown.
   final bool isMap;
+  /// Whether the dark theme is active.
   final bool isDark;
+  /// Called when the button is tapped.
   final VoidCallback onToggle;
 
   const MapViewToggle({
@@ -54,10 +58,16 @@ class MapViewToggle extends StatelessWidget {
   }
 }
 
-/// ── Top bar (shared between map & list view) ──────────────────────────────────
+// ── Top bar (shared between map & list view) ──────────────────────────────────
 
+/// Header card shared by map and list mode.
+///
+/// Shows the "My Tasks" title with the number of matching tasks, the map/list
+/// toggle and a refresh button that reloads the data.
 class MapTopBar extends StatelessWidget {
+  /// Provider supplying the task count and view mode, and receiving toggle and refresh actions.
   final MapProvider provider;
+  /// Whether the dark theme is active.
   final bool isDark;
 
   const MapTopBar({super.key, required this.provider, required this.isDark});

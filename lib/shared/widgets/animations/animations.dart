@@ -5,10 +5,15 @@ import 'package:flutter/material.dart';
 class Motion {
   const Motion._();
 
+  /// Short duration for small feedback such as presses (180 ms).
   static const Duration quick = Duration(milliseconds: 180);
+  /// Default duration for state changes and cross-fades (280 ms).
   static const Duration standard = Duration(milliseconds: 280);
+  /// Longer duration for entrances and count-ups (420 ms).
   static const Duration slow = Duration(milliseconds: 420);
+  /// Curve for things appearing or growing.
   static const Curve enter = Curves.easeOutCubic;
+  /// Curve for things disappearing or shrinking.
   static const Curve exit = Curves.easeInCubic;
 
   /// Respect the system "remove animations" setting.
@@ -21,9 +26,13 @@ class Motion {
 /// so scrolling back through a long list never replays the animation.
 class FadeSlideIn extends StatefulWidget {
   final Widget child;
+  /// Position of the item in its list; drives the stagger delay.
   final int index;
+  /// Items at or beyond this index skip the animation.
   final int maxAnimated;
+  /// Extra delay per item index before its animation starts.
   final Duration stagger;
+  /// Distance in logical pixels the item slides up from.
   final double offset;
 
   const FadeSlideIn({
@@ -39,13 +48,17 @@ class FadeSlideIn extends StatefulWidget {
   State<FadeSlideIn> createState() => _FadeSlideInState();
 }
 
+/// State for [FadeSlideIn]; owns the animation only for items that animate.
 class _FadeSlideInState extends State<FadeSlideIn>
     with SingleTickerProviderStateMixin {
   // Created only for items that actually animate: building a controller for
   // the others would also have it created (late) during dispose.
+  /// Animation controller; null when the item does not animate.
   AnimationController? _c;
+  /// Eased progress of [_c]; null when the item does not animate.
   Animation<double>? _curve;
 
+  /// Starts the staggered entrance animation for items within [FadeSlideIn.maxAnimated].
   @override
   void initState() {
     super.initState();
@@ -59,12 +72,15 @@ class _FadeSlideInState extends State<FadeSlideIn>
     }
   }
 
+  /// Disposes the controller if one was created.
   @override
   void dispose() {
     _c?.dispose();
     super.dispose();
   }
 
+  /// Returns the child unchanged when it does not animate or animations are
+  /// reduced; otherwise fades and slides it according to the animation.
   @override
   Widget build(BuildContext context) {
     final curve = _curve;
@@ -88,6 +104,7 @@ class _FadeSlideInState extends State<FadeSlideIn>
 /// handling is untouched.
 class PressableScale extends StatefulWidget {
   final Widget child;
+  /// Scale applied while pressed.
   final double scale;
   const PressableScale({super.key, required this.child, this.scale = 0.975});
 
@@ -95,13 +112,17 @@ class PressableScale extends StatefulWidget {
   State<PressableScale> createState() => _PressableScaleState();
 }
 
+/// State for [PressableScale]; tracks whether a pointer is down.
 class _PressableScaleState extends State<PressableScale> {
+  /// Whether a pointer is currently pressed on the child.
   bool _down = false;
 
+  /// Updates [_down] and rebuilds if it changed.
   void _set(bool v) {
     if (_down != v && mounted) setState(() => _down = v);
   }
 
+  /// Builds the child wrapped in a pointer listener and an animated scale.
   @override
   Widget build(BuildContext context) {
     return Listener(
@@ -121,8 +142,10 @@ class _PressableScaleState extends State<PressableScale> {
 /// Smoothly swaps between states (loading -> content -> empty, ...) with a
 /// short cross-fade; give each state its own [stateKey].
 class SmoothSwitcher extends StatelessWidget {
+  /// Identifies the current state; changing it triggers the cross-fade.
   final Object stateKey;
   final Widget child;
+  /// Length of the cross-fade.
   final Duration duration;
   const SmoothSwitcher({
     super.key,
@@ -131,6 +154,8 @@ class SmoothSwitcher extends StatelessWidget {
     this.duration = Motion.standard,
   });
 
+  /// Builds an [AnimatedSwitcher] keyed by [stateKey] that passes the parent's
+  /// constraints through.
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
@@ -153,9 +178,11 @@ class SmoothSwitcher extends StatelessWidget {
 /// cards that appear, disappear or change shape in place.
 class SmoothSize extends StatelessWidget {
   final Widget child;
+  /// Optional key identifying the content; changing it cross-fades the content.
   final Object? stateKey;
   const SmoothSize({super.key, required this.child, this.stateKey});
 
+  /// Builds an animated-size wrapper around a cross-fading switcher.
   @override
   Widget build(BuildContext context) {
     return AnimatedSize(
@@ -192,10 +219,13 @@ Widget fadeInFrame(
 /// Counts a whole number up to [value] (and between later values) -- for
 /// dashboard figures.
 class AnimatedCount extends StatelessWidget {
+  /// Target number to count up to.
   final int value;
+  /// Text style of the number.
   final TextStyle? style;
   const AnimatedCount({super.key, required this.value, this.style});
 
+  /// Builds a text that animates from the previous value (initially 0) to [value].
   @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<int>(

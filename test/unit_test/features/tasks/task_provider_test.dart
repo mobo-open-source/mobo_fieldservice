@@ -286,6 +286,18 @@ void main() {
       expect(provider.selectedFilters, {TaskFilterBy.overdue});
     });
 
+    test('a stage picked earlier does not survive a fresh filter set (dashboard tile / tab reset)', () async {
+      await provider.setFilters(
+        {TaskFilterBy.myTasks, TaskFilterBy.priorityHigh},
+        stageNames: {'In Progress'},
+      );
+      expect(provider.selectedStageNames, {'In Progress'});
+
+      // e.g. tapping the dashboard's "Active" tile
+      await provider.setFilters({TaskFilterBy.myTasks, TaskFilterBy.openTasks});
+      expect(provider.selectedStageNames, isEmpty);
+    });
+
     test('clearFilters empties filters and resets groupBy', () async {
       await provider.setFilters({TaskFilterBy.overdue});
       provider.setGroupBy(TaskGroupBy.stage);
