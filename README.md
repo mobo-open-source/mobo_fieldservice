@@ -4,7 +4,7 @@
 ![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white)
-![Odoo](https://img.shields.io/badge/Odoo-17--20-875A7B.svg?style=for-the-badge&logo=odoo&logoColor=white)
+![Odoo](https://img.shields.io/badge/Odoo-14--20-875A7B.svg?style=for-the-badge&logo=odoo&logoColor=white)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=for-the-badge)
 
 Mobo Field Service for Odoo is a mobile app that brings Odoo Field Service to Android and iOS. Built with Flutter, it lets technicians and field managers plan their day, reach the customer, track their time and close jobs on site — with every change read from and saved to your own Odoo database in real time.
@@ -46,12 +46,14 @@ Mobo Field Service for Odoo is a mobile app that brings Odoo Field Service to An
 ##  App Demo
 
 <p align="center">
-  <img src="assets/01.jpg" width="30%" />
-  <img src="assets/02.jpg" width="30%" />
-  <img src="assets/03.jpg" width="30%" />
+  <img src="assets/git/dashboard.png" width="18%" />
+  <img src="assets/git/tasks.png" width="18%" />
+  <img src="assets/git/task_details.png" width="18%" />
+  <img src="assets/git/map.png" width="18%" />
+  <img src="assets/git/timesheet.png" width="18%" />
 </p>
 
-*Visual preview of the dashboard, task list, timesheets, task details and map screens.*
+*Visual preview of the dashboard, task board, task details with the running timer, task map with directions and voice timesheet entry.*
 
 ##  Technology Stack
 
@@ -79,10 +81,10 @@ The app may request:
 
 ##  Odoo Requirements
 
-| Odoo version | Field Service module | Attendances (`hr_attendance`) |
-|---|---|---|
-| 17, 18, 19 | Field Service (`industry_fsm`) | Required for check-in / check-out |
-| 20 | Field Service through Planning (`planning_field_service`) | Optional; the check-in card is hidden without it |
+| Module | Required |
+|---|---|
+| Field Service (`industry_fsm`) | Yes |
+| Planning (`planning_field_service`) | Odoo 20 only: Field Service runs through Planning |
 
 Users need an internal (non-portal) Odoo account with Field Service access.
 
@@ -103,7 +105,7 @@ test/             # Unit and widget tests
 
 ### Prerequisites
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `>=3.9.2 <4.0.0`)
-- Odoo Instance (Tested Versions: 17 - 20) with Field Service installed
+- Odoo Instance (Tested Versions: 14 - 19 Community & Enterprise, and Odoo 20) with Field Service installed
 - Android Studio / VS Code
 
 ### Installation
@@ -163,7 +165,7 @@ Many Odoo servers are self-hosted on a LAN or VPN without a certificate, so the 
 
 - **Connection Error**: Ensure your server URL is correct (prefer `https://`) and Odoo is reachable from the device.
 - **Login Issues**: Verify the database name and that the user is an internal user with Field Service access.
-- **"Module Missing" on Login**: Install Field Service (`industry_fsm`, or `planning_field_service` on Odoo 20) and, on Odoo 17–19, Attendances (`hr_attendance`).
+- **"Module Missing" on Login**: Install Field Service (`industry_fsm`, or `planning_field_service` on Odoo 20).
 - **No Route on the Map**: The public routing servers may be busy or rate-limited; try again or configure your own (see Map Services).
 
 ##  Roadmap
