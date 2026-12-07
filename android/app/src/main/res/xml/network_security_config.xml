@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext stays permitted at the platform level because self-hosted Odoo
+  servers on a LAN/VPN are often reached by IP address over plain HTTP, and a
+  network security config can't express "private addresses only".
+  The app enforces the real rule itself (lib/core/utils/server_url_policy.dart):
+  HTTPS for every public host, plain HTTP only for private/local hosts.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
