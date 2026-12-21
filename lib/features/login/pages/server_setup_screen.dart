@@ -97,23 +97,27 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
 
   /// Handle database field animation when databases are fetched
   void _handleDatabaseFetch(LoginProvider provider) {
-    if (provider.urlCheck && provider.dropdownItems.isNotEmpty) {
-
+    if (!provider.databaseSettled &&
+        provider.urlCheck &&
+        provider.dropdownItems.isNotEmpty) {
       _databaseFadeController.forward();
-    } else if (!provider.urlCheck || provider.dropdownItems.isEmpty) {
+    } else {
       _databaseFadeController.reverse();
     }
   }
 
   /// Navigate to credentials screen
   void _goToCredentials(LoginProvider provider) {
+    final url = provider.getFullUrl();
     Navigator.push(
       context,
       dynamicRoute(
         context,
         CredentialsScreen(
-          url: provider.getFullUrl(),
-          database: provider.database!,
+          url: url,
+          // Empty when the server picks its own: resolved at sign-in.
+          database: provider.serverPicksDatabase ? '' : provider.database!,
+          serverPicksDatabase: provider.serverPicksDatabase,
           isAddingAccount: widget.isAddingAccount,
         ),
       ),
@@ -123,8 +127,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
   /// Check if user can proceed to credentials
   bool _canProceedToCredentials(LoginProvider provider) {
     return provider.urlController.text.trim().isNotEmpty &&
-        provider.database != null &&
-        provider.database!.isNotEmpty &&
+        (provider.serverPicksDatabase ||
+            (provider.database != null && provider.database!.isNotEmpty)) &&
         !provider.isLoadingDatabases &&
         provider.urlCheck;
   }
@@ -182,6 +186,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                       onSuggestionSelected: (String selection) {
                         // Use the new helper method to separate protocol and domain
                         provider.setUrlFromFullUrl(selection);
+                        provider.clearSettledDatabase();
             
                         // Immediately seed this URL into history so it persists for future launches
                         provider.seedUrlToHistory(selection);
@@ -265,6 +270,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
             
                           // Debounced auto-fetch of databases
                           _urlDebounce?.cancel();
+                          provider.clearSettledDatabase();
                           final trimmed = val.trim();
                           if (trimmed.isEmpty) {
                             provider.fetchDatabaseList();
@@ -291,6 +297,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         },
                         onProtocolChanged: (protocol) {
                           provider.setProtocol(protocol);
+                          provider.clearSettledDatabase();
                           // Re-fetch databases when protocol changes if URL is valid
                           final trimmed = provider.urlController.text.trim();
                           if (trimmed.isNotEmpty &&
@@ -308,14 +315,6 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           }
                         },
                       ),
-                    ),
-                    // Plain-HTTP servers are allowed (self-hosted Odoo on a
-                    // LAN or VPN), but the password then travels unencrypted.
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: provider.selectedProtocol == 'http://'
-                          ? const _InsecureConnectionWarning()
-                          : const SizedBox.shrink(),
                     ),
                     const SizedBox(height: 16),
             
@@ -761,43 +760,6 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       child: Focus(
         focusNode: _focusNode,
         child: widget.child,
-      ),
-    );
-  }
-}
-
-/// Notice shown under the server address when it uses plain `http://`:
-/// the connection, including the password, is not encrypted.
-class _InsecureConnectionWarning extends StatelessWidget {
-  /// Creates the warning.
-  const _InsecureConnectionWarning();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            size: 16,
-            color: AppColors.statusOrange,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'This connection is not secure (HTTP). Your password and data '
-              'are sent unencrypted. Use HTTPS unless this server is on a '
-              'trusted network.',
-              style: GoogleFonts.manrope(
-                fontSize: 12,
-                height: 1.35,
-                color: AppColors.statusOrange,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

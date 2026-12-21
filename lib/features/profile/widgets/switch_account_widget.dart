@@ -1,13 +1,16 @@
 import '../../../shared/widgets/animations/animations.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../app/app_entry.dart';
 import '../../../core/services/session_service.dart';
+import '../../../core/services/device_user_agent.dart';
 import '../../../core/utils/server_url_utils.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/biometric_context_service.dart';
@@ -635,7 +638,10 @@ class SwitchAccountWidget extends StatelessWidget {
       imageUrl: avatarUrl,
       cacheKey: '${serverUrl}_${database}_${userId}_avatar',
       httpHeaders: (sessionId != null && sessionId.isNotEmpty)
-          ? {'Cookie': 'session_id=$sessionId'}
+          ? {
+              'Cookie': 'session_id=$sessionId',
+              'User-Agent': DeviceUserAgent.value,
+            }
           : null,
       fit: BoxFit.cover,
       placeholder: (context, url) {
@@ -732,10 +738,18 @@ class SwitchAccountWidget extends StatelessWidget {
           await _finishSwitch(context, sessionService, biometricContext);
           return;
         }
+
+        // The server ended this session (Odoo's Preferences → Devices → Log
+        // out, a password change, `db_name` moving to another database). A
+        // session ended on purpose is not replaced by a password sign-in:
+        // _switchAccount sends the user to sign in again.
+        throw Exception(
+          'The saved session has ended: authentication required.',
+        );
       }
 
-      // ── Fallback: the stored session is gone/expired ───────────────────
-      // Only a password re-auth is left. For a 2FA account this raises
+      // ── Fallback: no stored session ────────────────────────────────────
+      // Only a password sign-in is left. For a 2FA account this raises
       // [MfaRequiredException], which _switchAccount turns into the TOTP
       // screen rather than a full sign-in.
       if (password == null || password.isEmpty) {
@@ -815,11 +829,11 @@ class SwitchAccountWidget extends StatelessWidget {
   /// Restores [sessionId] as the live session without a password.
   ///
   /// Returns true when the stored session was still fully authenticated
-  /// server-side and is now the active one. Returns false when it can't be
-  /// used (expired, rotated away, belongs to another database, or the
-  /// server is unreachable), so the caller can fall back to a password
-  /// re-auth. Throws `__access_denied__:` when the session is valid but
-  /// the account may not use this app.
+  /// server-side and is now the active one. Returns false when the server
+  /// says it can't be used (ended, rotated away, belongs to another
+  /// database). Throws the network error when the server can't be reached,
+  /// and `__access_denied__:` when the session is valid but the account may
+  /// not use this app.
   Future<bool> _restoreStoredSession({
     required BuildContext context,
     required String serverUrl,
@@ -834,8 +848,11 @@ class SwitchAccountWidget extends StatelessWidget {
         serverUrl: serverUrl,
         sessionId: sessionId,
       );
-    } catch (_) {
-      // Unreachable, expired, or MFA-pending — nothing restorable.
+    } catch (e) {
+      // Unreachable says nothing about the session.
+      if (e is IOException || e is TimeoutException) rethrow;
+      if (e is http.ClientException) rethrow;
+      // Expired or MFA-pending — nothing restorable.
       return false;
     }
 

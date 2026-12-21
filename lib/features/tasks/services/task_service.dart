@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/exceptions/non_json_response_exception.dart';
+import '../../../core/services/device_user_agent.dart';
 import '../../../core/services/fsm_gateway.dart';
 import '../../../core/services/planning_fsm_service.dart';
 import '../../../core/services/module_probe.dart';
@@ -2400,7 +2401,10 @@ class TaskService {
       // STEP 10 — DOWNLOAD PDF
       final response = await http.get(
         Uri.parse(reportUrl),
-        headers: {'Cookie': 'session_id=$sessionId'},
+        headers: {
+          'Cookie': 'session_id=$sessionId',
+          'User-Agent': DeviceUserAgent.value,
+        },
       );
 
       if (response.statusCode != 200) {
@@ -2471,7 +2475,10 @@ class TaskService {
       final reportUrl = '${session.serverUrl}/report/pdf/$reportName/$slotId';
       final response = await http.get(
         Uri.parse(reportUrl),
-        headers: {'Cookie': 'session_id=${session.sessionId}'},
+        headers: {
+          'Cookie': 'session_id=${session.sessionId}',
+          'User-Agent': DeviceUserAgent.value,
+        },
       );
       if (response.statusCode != 200) {
         throw Exception(

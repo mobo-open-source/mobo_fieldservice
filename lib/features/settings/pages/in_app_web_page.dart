@@ -125,21 +125,25 @@ class _InAppWebPageState extends State<InAppWebPage> {
                 initialSettings: InAppWebViewSettings(
                   javaScriptEnabled: true,
                   useShouldOverrideUrlLoading: true,
+                  mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
                 ),
                 onWebViewCreated: (c) => _controller = c,
-                // A link on the page to another app (mailto:, tel:, a store
-                // intent) opens that app, instead of an "unknown scheme"
-                // error page.
+                // Pages open here only over HTTPS. A plain-HTTP page, a
+                // `data:`/`blob:` page (a common way to fake a page) or a
+                // link to another app (mailto:, tel:, a store intent) is
+                // handed to the system instead. Frames inside a page are
+                // left alone.
                 shouldOverrideUrlLoading: (c, action) async {
                   final uri = action.request.url;
-                  if (uri == null) return NavigationActionPolicy.ALLOW;
-                  final scheme = uri.scheme;
-                  if (scheme == 'http' ||
-                      scheme == 'https' ||
-                      scheme == 'about' ||
-                      scheme == 'data' ||
-                      scheme == 'blob') {
+                  if (uri == null || !action.isForMainFrame) {
                     return NavigationActionPolicy.ALLOW;
+                  }
+                  final scheme = uri.scheme;
+                  if (scheme == 'https' || scheme == 'about') {
+                    return NavigationActionPolicy.ALLOW;
+                  }
+                  if (scheme == 'data' || scheme == 'blob') {
+                    return NavigationActionPolicy.CANCEL;
                   }
                   try {
                     await launchUrl(

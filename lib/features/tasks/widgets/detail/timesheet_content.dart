@@ -13,6 +13,7 @@ import 'package:mobo_feild_service/shared/widgets/pickers/duration_picker_sheet.
 import 'package:mobo_feild_service/shared/widgets/pickers/employee_typeahead_field.dart';
 import 'package:mobo_feild_service/shared/widgets/snackbars/custom_snackbar.dart';
 
+import '../../../../core/services/device_user_agent.dart';
 import '../../../../core/services/odoo_session_manager.dart';
 import '../../../../core/services/timesheet_availability_service.dart';
 import '../../../dashboard/services/timesheet_service.dart';
@@ -749,8 +750,12 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
       '$_serverUrl/web/image/hr.employee/$id/image_128';
 
   /// HTTP headers (session cookie) required to fetch employee avatar images.
-  Map<String, String> get _imageHeaders =>
-      _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
+  Map<String, String> get _imageHeaders => _sessionCookie.isNotEmpty
+      ? {
+          'Cookie': 'session_id=$_sessionCookie',
+          'User-Agent': DeviceUserAgent.value,
+        }
+      : {};
 
   @override
   void dispose() {

@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/settings_provider.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/services/biometric_service.dart';
+import '../../../core/services/session_service.dart';
+import '../../login/services/odoo_server_database.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../widgets/switch_tile.dart';
 import '../widgets/odoo_dropdown_tile.dart';
@@ -20,6 +22,8 @@ import '../../../shared/widgets/snackbars/custom_snackbar.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../shared/widgets/dialogs/common_dialog.dart';
 import '../../../shared/widgets/loaders/loading_widget.dart';
+import '../../../app/app_entry.dart';
+import '../../../core/routing/page_transition.dart';
 
 /// Settings page with appearance (dark mode), security (biometric app lock),
 /// language and region (read-only values managed in Odoo), account links,
@@ -287,15 +291,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final biometricContext = BiometricContextService();
       biometricContext.startAccountOperation('logout');
 
-      // Clear Odoo session
-      await OdooSessionManager.logout();
+      // Ends the session and removes every saved account, password and
+      // session id from secure storage (clearing preferences alone left
+      // them behind on the device).
+      await SessionService.instance.logout();
 
-      // Clear all preferences
+      // Clear all preferences but the database last signed into per server
       final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
-
-
-
+      await OdooServerDatabase.clearPreferencesKeepingDatabases(prefs);
 
       // Finish autofill context
       await Future.delayed(const Duration(milliseconds: 100));
@@ -305,9 +308,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       if (context.mounted) {
-        Navigator.of(
-          context,
-        ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
+        // The app root decides the next screen from the (now empty) session.
+        Navigator.of(context).pushAndRemoveUntil(
+          dynamicRoute(context, const AppEntry()),
+          (route) => false,
+        );
         // Align with sales_app1 feedback timing
         Future.delayed(const Duration(milliseconds: 150), () {
           if (context.mounted) {

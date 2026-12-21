@@ -3,9 +3,11 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Running-timer notification (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Voice entry for timesheet descriptions; asked for only when the
+         microphone button is tapped. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Check-in, Nearby tasks and map routes; asked for only when one of
+         them is used, and only while the app is open. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application

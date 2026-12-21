@@ -7,6 +7,7 @@ import '../../../../shared/widgets/dialogs/common_dialog.dart';
 import '../../../../shared/widgets/sheets/task_form_sheet_shell.dart';
 import 'package:shimmer/shimmer.dart';
 import '../../../../core/const/app_colors.dart';
+import '../../../../core/services/device_user_agent.dart';
 import '../../../../core/services/odoo_session_manager.dart';
 import '../../../../core/services/fsm_gateway.dart';
 import '../../model/task_model.dart';
@@ -776,8 +777,12 @@ class _ProductBottomSheetState extends State<_ProductBottomSheet> {
   /// Returns the URL of the thumbnail of product [id].
   String _productImageUrl(int id) => '$_serverUrl/web/image/product.product/$id/image_128';
   /// HTTP headers (session cookie) required to fetch product images.
-  Map<String, String> get _imageHeaders =>
-      _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
+  Map<String, String> get _imageHeaders => _sessionCookie.isNotEmpty
+      ? {
+          'Cookie': 'session_id=$_sessionCookie',
+          'User-Agent': DeviceUserAgent.value,
+        }
+      : {};
 
   /// Quantity typed in the field, or 0 when it is empty or not a number.
   double get _qty => double.tryParse(_qtyCtrl.text.trim()) ?? 0;

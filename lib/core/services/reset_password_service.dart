@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 
+import 'device_user_agent.dart';
+
 /// Triggers the Odoo "Reset Password" email for a login without an authenticated session.
 ///
 /// Odoo exposes no JSON-RPC method for this, so the service drives the public web
@@ -59,8 +61,7 @@ class ResetPasswordService {
               .get(
                 Uri.parse('$cleanUrl$endpoint?db=$database'),
                 headers: {
-                  'User-Agent':
-                      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+                  'User-Agent': DeviceUserAgent.value,
                   'Accept':
                       'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
                   'Accept-Language': 'en-US,en;q=0.5',
@@ -127,8 +128,7 @@ class ResetPasswordService {
 
       final headers = {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent':
-            'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+        'User-Agent': DeviceUserAgent.value,
         'Accept':
             'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.5',
@@ -617,6 +617,7 @@ class ResetPasswordService {
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
+              'User-Agent': DeviceUserAgent.value,
             },
             body: jsonEncode(signupBody),
           )
@@ -656,8 +657,7 @@ class ResetPasswordService {
       Map<String, String> cookies = {};
 
       final loginHeaders = {
-        'User-Agent':
-            'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+        'User-Agent': DeviceUserAgent.value,
         'Accept':
             'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
       };
@@ -725,8 +725,7 @@ class ResetPasswordService {
           .get(
             Uri.parse('$resetUrl?redirect=/web/login$dbQuery'),
             headers: {
-              'User-Agent':
-                  'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+              'User-Agent': DeviceUserAgent.value,
               'Accept':
                   'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
               if (cookies.isNotEmpty)
@@ -764,8 +763,7 @@ class ResetPasswordService {
 
       final postHeaders = {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent':
-            'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36',
+        'User-Agent': DeviceUserAgent.value,
         'Accept':
             'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Origin': cleanUrl,

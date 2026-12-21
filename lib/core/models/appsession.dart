@@ -1,4 +1,4 @@
-
+import 'dart:convert';
 
 import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,11 +77,14 @@ class AppSessionData {
     );
   }
 
+  /// Shared-preferences key of the saved [OdooSession] fields (without its id).
+  static const odooSessionPrefKey = 'odoo_session';
+
   /// Persists the session so it survives an app restart.
   ///
   /// Public fields go to shared preferences; the session id and the password
-  /// go to secure storage (the password under both a login-based and a
-  /// user-id-based key).
+  /// go to secure storage (the password under a key scoped to server,
+  /// database and user id, see [SecureStorageService.passwordKey]).
   Future<void> saveToPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     // The session id is a credential: secure storage only. Drops any copy
@@ -93,6 +96,13 @@ class AppSessionData {
     await prefs.setString('serverUrl', serverUrl);
     await prefs.setInt('userId', odooSession.userId);
     await prefs.setBool('isStockUser', isStockUser);
+    // The rest of the Odoo session (partner, company, name, language,
+    // timezone...), so a restart restores the real values instead of
+    // placeholders. The id stays out: it lives in secure storage.
+    await prefs.setString(
+      odooSessionPrefKey,
+      jsonEncode(odooSession.toJson()..remove('id')),
+    );
     // `version.toString()` on a null version persisted the literal string
     // "null", which every later read then tried to parse a major version
     // out of — landing on 0 and, downstream, on the wrong `has_group`
@@ -124,19 +134,28 @@ class AppSessionData {
     );
     await prefs.setBool('isLoggedIn', true);
 
-    // Store password in secure storage
-    await SecureStorageService.instance.storePassword(
-      'session_password_username_${odooSession.userLogin}',
-      password,
-    );
-    await SecureStorageService.instance.storePassword(
-      'session_password_${odooSession.userId}',
-      password,
-    );
+    // The password goes to secure storage under a key scoped to server,
+    // database and user, so another account with the same login elsewhere
+    // can't overwrite it or be sent it.
+    if (password.isNotEmpty) {
+      final storage = SecureStorageService.instance;
+      await storage.storePassword(
+        SecureStorageService.passwordKey(serverUrl, database, userId),
+        password,
+      );
+      // Older versions also kept it under user-id / login-only keys.
+      for (final key in SecureStorageService.legacyPasswordKeys(
+        database: database,
+        userId: userId,
+        login: userLogin,
+      ).where((k) => k.startsWith('session_password_'))) {
+        await storage.deletePassword(key);
+      }
+    }
   }
 
   /// Restores the saved session, or returns null when nobody is logged in or any required value
-  /// (including the stored password) is missing.
+  /// is missing. A missing password doesn't block the restore (see [_readPassword]).
   ///
   /// Only the identifying fields are restored; the rest of the [OdooSession] is filled with
   /// placeholders until the session is refreshed against the server.
@@ -147,13 +166,19 @@ class AppSessionData {
       final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
       if (!isLoggedIn) return null;
 
-      var sessionId = await SecureStorageService.instance.readSessionId();
-      // Older versions kept it in shared preferences: move it across once.
+      final storage = SecureStorageService.instance;
+      var sessionId = await storage.readSessionId();
+      // Older versions kept it in shared preferences: move it across once,
+      // removing the plain copy only after it is confirmed in secure storage.
       final legacySessionId = prefs.getString('sessionId');
       if (legacySessionId != null && legacySessionId.isNotEmpty) {
         sessionId ??= legacySessionId;
-        await SecureStorageService.instance.writeSessionId(sessionId);
-        await prefs.remove('sessionId');
+        if (await storage.writeVerified(
+          SecureStorageService.currentSessionIdKey,
+          sessionId,
+        )) {
+          await prefs.remove('sessionId');
+        }
       }
       final userLogin = prefs.getString('userLogin');
       final database = prefs.getString('database');
@@ -161,22 +186,25 @@ class AppSessionData {
       final userId = prefs.getInt('userId');
       final isStockUser = prefs.getBool('isStockUser') ?? false;
       final version = prefs.getString('version')??"";
-      if ([sessionId, userLogin, database, serverUrl, userId].contains(null)) {
+      if (sessionId == null ||
+          userLogin == null ||
+          database == null ||
+          serverUrl == null ||
+          userId == null) {
         return null;
       }
 
-      serverUrl = normalizeServerUrl(serverUrl!);
+      serverUrl = normalizeServerUrl(serverUrl);
 
-      // Load password from secure storage
-      String? password = await SecureStorageService.instance.getPassword(
-        'session_password_username_$userLogin',
+      // The session id alone restores the session. The password never
+      // brings back a session the server ended: only a company switch, and
+      // a switch to an account with no saved session, sign in with it.
+      final password = await _readPassword(
+        serverUrl,
+        database,
+        userId,
+        userLogin,
       );
-      if (password == null || password.isEmpty) {
-        password = await SecureStorageService.instance.getPassword(
-          'session_password_$userId',
-        );
-      }
-      if (password == null || password.isEmpty) return null;
 
       DateTime? expiresAt;
       final expiresAtStr = prefs.getString('expiresAt');
@@ -198,20 +226,26 @@ class AppSessionData {
           .where((e) => e > 0)
           .toList();
 
-      final odooSession = OdooSession(
-        id: sessionId!,
-        userId: userId!,
-        partnerId: 0,
-        companyId: companyId ?? 0,
-        allowedCompanies: [],
-        userLogin: userLogin!,
-        userName: '',
-        userLang: 'en_US',
-        userTz: 'UTC',
-        isSystem: false,
-        dbName: database!,
-        serverVersion: version,
-      );
+      final odooSession = _restoreOdooSession(
+            prefs.getString(odooSessionPrefKey),
+            sessionId,
+          ) ??
+          // Saved by a version that did not keep the full session: rebuild
+          // it from the identifying fields until the next save.
+          OdooSession(
+            id: sessionId,
+            userId: userId,
+            partnerId: 0,
+            companyId: companyId ?? 0,
+            allowedCompanies: [],
+            userLogin: userLogin,
+            userName: '',
+            userLang: 'en_US',
+            userTz: 'UTC',
+            isSystem: false,
+            dbName: database,
+            serverVersion: version,
+          );
 
       return AppSessionData(
           odooSession: odooSession,
@@ -224,7 +258,54 @@ class AppSessionData {
           isStockUser: isStockUser,
           version: version
       );
-    }catch(e){
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads the saved password of the account, or '' when none is stored.
+  ///
+  /// A password saved by an older version under the user-id key (or, failing
+  /// that, the login key) is moved to the scoped
+  /// [SecureStorageService.passwordKey]; the old keys are deleted once the
+  /// move is confirmed.
+  static Future<String> _readPassword(
+    String serverUrl,
+    String database,
+    int userId,
+    String userLogin,
+  ) async {
+    final storage = SecureStorageService.instance;
+    final key = SecureStorageService.passwordKey(serverUrl, database, userId);
+    final current = await storage.getPassword(key);
+    if (current != null && current.isNotEmpty) return current;
+
+    final legacyKeys = [
+      'session_password_$userId',
+      'session_password_username_$userLogin',
+    ];
+    for (final legacyKey in legacyKeys) {
+      final legacy = await storage.getPassword(legacyKey);
+      if (legacy == null || legacy.isEmpty) continue;
+      if (await storage.writeVerified(key, legacy)) {
+        for (final k in legacyKeys) {
+          await storage.deletePassword(k);
+        }
+      }
+      return legacy;
+    }
+    return '';
+  }
+
+  /// Rebuilds the saved [OdooSession] from its JSON ([raw]) and [sessionId],
+  /// or returns null when nothing usable was saved.
+  static OdooSession? _restoreOdooSession(String? raw, String sessionId) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final json = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return OdooSession.fromJson(json..['id'] = sessionId);
+    } catch (_) {
+      return null;
     }
   }
 }

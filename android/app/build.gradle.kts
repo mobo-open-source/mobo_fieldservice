@@ -58,14 +58,43 @@ android {
 
     buildTypes {
         release {
-            // Falls back to the debug key without key.properties so
-            // `flutter run --release` still works on other machines.
-            signingConfig = if (hasKeyProperties) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Signed only with the upload key from key.properties. There is
+            // deliberately no fallback to the debug key: a release signed with
+            // the public debug key would install fine but can't be trusted or
+            // updated, and a CI job missing the key would produce one silently.
+            // The check below fails the build instead.
+            if (hasKeyProperties) {
+                signingConfig = signingConfigs.getByName("release")
             }
+
+            // R8 shrinks and obfuscates the Android (Java/Kotlin) code. The
+            // Flutter Gradle plugin already turns this on for release builds;
+            // it is spelled out so it can't be lost silently. Dart code is
+            // obfuscated by the build command (see README, Release Signing).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+            )
         }
+    }
+}
+
+// Stop any release build (apk, appbundle, `flutter run --release`) when
+// android/key.properties is missing, instead of producing an unsigned or
+// debug-signed artifact. Debug and profile builds are unaffected.
+gradle.taskGraph.whenReady {
+    val buildsRelease = allTasks.any {
+        it.project == project && it.name.contains("Release")
+    }
+    if (buildsRelease && !hasKeyProperties) {
+        throw GradleException(
+            "Release builds must be signed with your upload key, but " +
+                "android/key.properties was not found. Copy " +
+                "android/key.properties.example to android/key.properties and " +
+                "fill it in (see README, Release Signing). Use a debug or " +
+                "profile build for local testing."
+        )
     }
 }
 

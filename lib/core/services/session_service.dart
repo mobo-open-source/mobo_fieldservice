@@ -6,6 +6,7 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/appsession.dart';
 import '../utils/server_url_utils.dart';
+import 'odoo_http_client.dart';
 import 'odoo_session_manager.dart';
 import 'secure_storage_service.dart';
 
@@ -61,8 +62,10 @@ class SessionService extends ChangeNotifier {
     // Load stored accounts
     await _loadStoredAccounts();
 
-    // Migrate passwords from SharedPreferences to secure storage
+    // Migrate passwords from SharedPreferences to secure storage, then onto
+    // the server-scoped keys
     await _migratePasswordsToSecureStorage();
+    await _migrateLegacyPasswordKeys();
 
     // Auto-store current session if not already stored
     if (_currentSession != null) {
@@ -74,10 +77,30 @@ class SessionService extends ChangeNotifier {
   }
 
   /// Replaces the active session with [newSession] and notifies listeners.
+  ///
+  /// The stored account it belongs to takes its session id, which changes
+  /// when Odoo rotates it, so a later switch back and logout use a live id.
   void updateSession(AppSessionData newSession) {
     _currentSession = newSession;
+    final sessionId = newSession.sessionId;
+    if (sessionId.isNotEmpty) {
+      for (final account in _storedAccounts) {
+        if (_isAccountOf(account, newSession)) account['sessionId'] = sessionId;
+      }
+    }
     notifyListeners();
   }
+
+  /// Whether the stored [account] is [session]'s user on its server and
+  /// database.
+  static bool _isAccountOf(
+    Map<String, dynamic> account,
+    AppSessionData session,
+  ) =>
+      account['userId']?.toString() == session.userId.toString() &&
+      normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+          normalizeServerUrl(session.serverUrl) &&
+      account['database'] == session.database;
 
   /// Drops the in-memory active session and notifies listeners.
   void clearSession() {
@@ -85,23 +108,54 @@ class SessionService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Signs out: ends the backend session, then removes all stored accounts and saved passwords.
+  /// Signs out: clears the active session, then removes all stored accounts
+  /// and every saved password and session id.
   ///
-  /// Errors are swallowed so logout always completes from the caller's point of view.
+  /// Each step runs even if an earlier one fails, so no credential is left
+  /// behind because, say, the active session couldn't be read.
+  ///
+  /// Every session the device forgets is ended on the server too, the active
+  /// one under the id Odoo last rotated it to: otherwise it stays live in
+  /// Odoo's Devices list with nothing left on the device to use or end it.
   Future<void> logout() async {
+    final ending = <(String, String)>[];
     try {
-      // Clear the session on the backend
+      final active = await OdooSessionManager.getCurrentSession();
+      final activeId = await OdooSessionManager.liveSessionId();
+      if (active != null) ending.add((active.serverUrl, activeId));
+      for (final account in _storedAccounts) {
+        if (active != null && _isAccountOf(account, active)) continue;
+        ending.add((
+          (account['serverUrl'] ?? account['url'])?.toString() ?? '',
+          account['sessionId']?.toString() ?? '',
+        ));
+      }
+    } catch (_) {
+      // Nothing to end on the server; the local sign-out still runs.
+    }
+
+    try {
       await OdooSessionManager.logout();
+    } catch (_) {}
 
-      // Clear stored accounts for privacy
-      await _clearStoredAccountsData();
+    // Clear stored accounts for privacy
+    await _clearStoredAccountsData();
 
-      // Clear password caches
-      await _clearPasswordCaches();
+    // Passwords and session ids of every account (settings are kept)
+    await _clearPasswordCaches();
 
-      // Clear session service state
-      clearSession();
-    } catch (e, stackTrace) {}
+    clearSession();
+
+    // Fired and not awaited: a slow or unreachable server must not hold up
+    // the sign-out itself.
+    for (final (serverUrl, sessionId) in ending) {
+      unawaited(
+        OdooSessionManager.endServerSession(
+          serverUrl: serverUrl,
+          sessionId: sessionId,
+        ),
+      );
+    }
   }
 
   // Account management methods
@@ -243,8 +297,8 @@ class SessionService extends ChangeNotifier {
         // A completely isolated client scoped to THIS session -- never
         // `OdooSessionManager.getClient()`'s shared/global client, which
         // can be authenticated as a *different* account right after an
-        // "Add Account"/"Switch Account" flow (its `_lastAuthTime`/
-        // `_client` aren't necessarily updated in lockstep with
+        // "Add Account"/"Switch Account" flow (its `_client` isn't
+        // necessarily updated in lockstep with
         // `_cachedSession`). Using the shared client here risked reading
         // this call's `[session.userId]` under the wrong identity and
         // caching the WRONG account's photo into `imageBase64` below —
@@ -254,6 +308,7 @@ class SessionService extends ChangeNotifier {
         final client = OdooClient(
           session.serverUrl,
           sessionId: session.odooSession,
+          httpClient: OdooHttpClient(),
         );
 
         final userDetails = OdooBinaryNormalizer.normalize(
@@ -358,7 +413,8 @@ class SessionService extends ChangeNotifier {
     }
   }
 
-  /// Saves [password] in secure storage under both the user-id and login based keys used for later lookup.
+  /// Saves [password] in secure storage under the account's server-, database-
+  /// and user-scoped key ([SecureStorageService.passwordKey]).
   Future<void> _storePasswordWithMultiplePatterns(
     AppSessionData session,
     String password,
@@ -366,47 +422,106 @@ class SessionService extends ChangeNotifier {
     if (password.isEmpty) return;
 
     try {
-      final secureStorage = SecureStorageService.instance;
-
-      // Store password with multiple patterns for reliable retrieval
-      await secureStorage.storePassword(
-        'password_${session.userId}_${session.database}',
-        password,
-      );
-      await secureStorage.storePassword(
-        'password_${session.userLogin}_${session.database}',
+      await SecureStorageService.instance.storePassword(
+        SecureStorageService.passwordKey(
+          session.serverUrl,
+          session.database,
+          session.userId,
+        ),
         password,
       );
     } catch (e) {}
   }
 
-  /// Looks up the saved password for [accountData] by its user id, then by its login. Returns null when none is stored.
+  /// Secure-storage key of the password of a stored account, or null when
+  /// the record lacks its server, database or user id.
+  static String? _passwordKeyFor(Map<String, dynamic> accountData) {
+    final url = (accountData['url'] ?? accountData['serverUrl'])?.toString();
+    final database = accountData['database']?.toString();
+    final userId = accountData['userId'] ?? accountData['id'];
+    if (url == null || url.isEmpty || database == null || userId == null) {
+      return null;
+    }
+    return SecureStorageService.passwordKey(url, database, userId);
+  }
+
+  /// Returns the saved password of [accountData], or null when none is stored.
+  ///
+  /// Only the server-scoped key is read: the older keys didn't include the
+  /// server, so they could hand one server's password to another. Those are
+  /// moved across once by [_migrateLegacyPasswordKeys].
   Future<String?> retrievePasswordWithMultiplePatterns(
     Map<String, dynamic> accountData,
   ) async {
     try {
-      final secureStorage = SecureStorageService.instance;
-      final userId = accountData['id'] ?? accountData['userId'];
-      final username = accountData['username'] ?? accountData['email'];
-      final database = accountData['database'];
-
-      // Try multiple password patterns in secure storage
-      List<String> passwordKeys = [
-        'password_${userId}_$database',
-        'password_${username}_$database',
-      ];
-
-      // Try each password key pattern
-      for (String key in passwordKeys) {
-        final password = await secureStorage.getPassword(key);
-        if (password != null && password.isNotEmpty) {
-          return password;
-        }
-      }
-
-      return null;
+      final key = _passwordKeyFor(accountData);
+      if (key == null) return null;
+      final password = await SecureStorageService.instance.getPassword(key);
+      return password == null || password.isEmpty ? null : password;
     } catch (e) {
       return null;
+    }
+  }
+
+  /// Preference flag set once [_migrateLegacyPasswordKeys] has finished.
+  static const _passwordKeysMigratedFlag = 'scoped_password_keys_migrated';
+
+  /// Moves passwords saved by older versions (keyed by user id or login and
+  /// database only) onto the server-scoped keys of the stored accounts, then
+  /// deletes every old key. Runs once; the flag is set only if every move
+  /// was confirmed, so a failed write is retried on the next start instead
+  /// of losing the password.
+  Future<void> _migrateLegacyPasswordKeys() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_passwordKeysMigratedFlag) == true) return;
+
+      final storage = SecureStorageService.instance;
+      final all = await storage.readAll();
+      var ok = true;
+
+      final current = _currentSession;
+      final accounts = [
+        ..._storedAccounts,
+        if (current != null)
+          {
+            'url': current.serverUrl,
+            'database': current.database,
+            'userId': current.userId,
+            'username': current.userLogin,
+          },
+      ];
+      for (final account in accounts) {
+        final key = _passwordKeyFor(account);
+        if (key == null || (all[key]?.isNotEmpty ?? false)) continue;
+        final legacy = SecureStorageService.legacyPasswordKeys(
+          database: account['database']?.toString() ?? '',
+          userId: account['userId'] ?? account['id'],
+          login: (account['username'] ?? account['email'])?.toString(),
+        ).map((k) => all[k]).firstWhere(
+              (v) => v != null && v.isNotEmpty,
+              orElse: () => null,
+            );
+        if (legacy == null) continue;
+        if (await storage.writeVerified(key, legacy)) {
+          all[key] = legacy;
+        } else {
+          ok = false;
+        }
+      }
+      if (!ok) return;
+
+      // Old-format keys: `password_<id or login>_<db>` (no `|`) and the
+      // `session_password_*` copies (moved by AppSessionData.fromPrefs).
+      for (final key in all.keys.toList()) {
+        final oldAccountKey = key.startsWith('password_') && !key.contains('|');
+        if (oldAccountKey || key.startsWith('session_password_')) {
+          await storage.deletePassword(key);
+        }
+      }
+      await prefs.setBool(_passwordKeysMigratedFlag, true);
+    } catch (_) {
+      // Retried on the next start.
     }
   }
 
@@ -459,6 +574,22 @@ class SessionService extends ChangeNotifier {
     await _saveStoredAccountsWithRetry();
     await SecureStorageService.instance.deleteAccountSessionId(accountData);
 
+    // Nothing on the device could end its session once it is gone, so it is
+    // ended on the server now rather than left live in Odoo's Devices. Not
+    // the active session, which the app is still using.
+    final sessionId = accountData['sessionId']?.toString() ?? '';
+    if (sessionId.isNotEmpty &&
+        sessionId != await OdooSessionManager.liveSessionId()) {
+      unawaited(
+        OdooSessionManager.endServerSession(
+          serverUrl:
+              (accountData['serverUrl'] ?? accountData['url'])?.toString() ??
+              '',
+          sessionId: sessionId,
+        ),
+      );
+    }
+
     // Drop the account's saved password too. Leaving it behind orphans a
     // credential in the keychain that nothing can reach any more, and a
     // later account with the same id/login on the same database would
@@ -478,10 +609,14 @@ class SessionService extends ChangeNotifier {
       final username = accountData['username'] ?? accountData['email'];
       final database = accountData['database'];
 
-      // Mirrors the write patterns in _storePasswordWithMultiplePatterns.
+      // The scoped key, plus any key an older version used.
       for (final key in <String?>[
-        userId == null ? null : 'password_${userId}_$database',
-        username == null ? null : 'password_${username}_$database',
+        _passwordKeyFor(accountData),
+        ...SecureStorageService.legacyPasswordKeys(
+          database: database?.toString() ?? '',
+          userId: userId,
+          login: username?.toString(),
+        ).where((k) => !k.startsWith('session_password_')),
       ]) {
         if (key == null) continue;
         await secureStorage.deletePassword(key);
@@ -535,11 +670,11 @@ class SessionService extends ChangeNotifier {
     } catch (e) {}
   }
 
-  /// Clears every password from secure storage.
+  /// Deletes every saved password and session id from secure storage,
+  /// keeping settings such as App Lock.
   Future<void> _clearPasswordCaches() async {
     try {
-      // Clear all passwords from secure storage
-      await SecureStorageService.instance.clearAll();
+      await SecureStorageService.instance.deleteAllCredentials();
     } catch (e) {}
   }
 
@@ -554,23 +689,25 @@ class SessionService extends ChangeNotifier {
       }
 
       final secureStorage = SecureStorageService.instance;
-      int migratedCount = 0;
+      var allMoved = true;
 
-      // Migrate all password keys from SharedPreferences
-      final allKeys = prefs.getKeys();
+      // Each plain-text password is removed from SharedPreferences only once
+      // it has been read back from secure storage, and the migration is
+      // marked done only when every one of them made it -- a failed write is
+      // retried on the next start rather than losing the password.
+      final allKeys = prefs.getKeys().toList();
       for (final key in allKeys) {
-        if (key.startsWith('password_')) {
-          final password = prefs.getString(key);
-          if (password != null && password.isNotEmpty) {
-            await secureStorage.storePassword(key, password);
-            await prefs.remove(key);
-            migratedCount++;
-          }
+        if (!key.startsWith('password_')) continue;
+        final value = prefs.get(key);
+        if (value is! String || value.isEmpty) continue;
+        if (await secureStorage.writeVerified(key, value)) {
+          await prefs.remove(key);
+        } else {
+          allMoved = false;
         }
       }
 
-      // Mark migration as complete
-      await prefs.setBool('passwords_migrated', true);
+      if (allMoved) await prefs.setBool('passwords_migrated', true);
     } catch (e) {}
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../utils/server_url_utils.dart';
+
 /// Service for securely storing sensitive data like passwords
 /// Uses platform-specific secure storage (Keychain on iOS, Keystore on Android)
 class SecureStorageService {
@@ -32,17 +34,74 @@ class SecureStorageService {
   /// Delete multiple passwords by pattern
   Future<void> deletePasswordsByPattern(String pattern) async {
     final allKeys = await _storage.readAll();
-    for (final key in allKeys.keys) {
+    for (final key in allKeys.keys.toList()) {
       if (key.contains(pattern)) {
         await _storage.delete(key: key);
       }
     }
   }
 
-  /// Clear all stored passwords
+  /// Erases everything in secure storage, settings included. Prefer
+  /// [deleteAllCredentials], which keeps settings such as App Lock.
   Future<void> clearAll() async {
     await _storage.deleteAll();
   }
+
+  /// Key of an account's saved password, scoped to its server, database and
+  /// user id. Two accounts with the same login on different servers or
+  /// databases (e.g. `admin`) therefore never share or overwrite a password.
+  static String passwordKey(
+    String serverUrl,
+    String database,
+    Object userId,
+  ) =>
+      'password_${normalizeServerUrl(serverUrl)}|$database|$userId';
+
+  /// Older password keys for the same account, kept only to migrate and
+  /// delete them: they were scoped by user id or login without the server.
+  static List<String> legacyPasswordKeys({
+    required String database,
+    Object? userId,
+    String? login,
+  }) => [
+    if (userId != null) 'password_${userId}_$database',
+    if (login != null && login.isNotEmpty) 'password_${login}_$database',
+    if (userId != null) 'session_password_$userId',
+    if (login != null && login.isNotEmpty) 'session_password_username_$login',
+  ];
+
+  /// Whether [key] holds a credential (a password or a session id) rather
+  /// than a setting.
+  static bool isCredentialKey(String key) =>
+      key.startsWith('password_') ||
+      key.startsWith('session_password_') ||
+      key.startsWith('account_session_id_') ||
+      key == currentSessionIdKey;
+
+  /// Deletes every saved password and session id, for every account, and
+  /// keeps settings (see [writeSetting]).
+  Future<void> deleteAllCredentials() async {
+    final keys = (await _storage.readAll()).keys.toList();
+    for (final key in keys) {
+      if (isCredentialKey(key)) await _storage.delete(key: key);
+    }
+  }
+
+  /// Writes [value] under [key] and reads it back. Returns true only if the
+  /// value is really stored, so a caller can safely delete the copy it is
+  /// migrating from.
+  Future<bool> writeVerified(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+      return await _storage.read(key: key) == value;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A copy of every key and value in secure storage.
+  Future<Map<String, String>> readAll() async =>
+      Map.of(await _storage.readAll());
 
   /// Key of the active session's Odoo `session_id` cookie.
   static const currentSessionIdKey = 'session_id_current';
@@ -84,6 +143,14 @@ class SecureStorageService {
   /// Forgets a stored account's `session_id` (account removed).
   Future<void> deleteAccountSessionId(Map<String, dynamic> account) =>
       _storage.delete(key: accountSessionIdKey(account));
+
+  /// Reads a small setting kept here so it can't be changed by editing the
+  /// app's plain preferences file; null when it was never written.
+  Future<String?> readSetting(String key) => _storage.read(key: key);
+
+  /// Saves a small setting (see [readSetting]).
+  Future<void> writeSetting(String key, String value) =>
+      _storage.write(key: key, value: value);
 
   /// Check if a password exists for a key
   Future<bool> hasPassword(String key) async {

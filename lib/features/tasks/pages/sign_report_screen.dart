@@ -32,6 +32,9 @@ class SignReport extends StatefulWidget {
 class _SignReportState extends State<SignReport> {
   /// Whether the web view is currently loading a page (shows the loader).
   bool _isLoading = true;
+  /// True once the session cookie is set; the web view is only built then,
+  /// so its first request already carries the cookie.
+  bool _ready = false;
 
   @override
   void initState() {
@@ -39,18 +42,22 @@ class _SignReportState extends State<SignReport> {
     _injectSessionCookie();
   }
 
-  /// Stores the session cookie for the server host so the web view is already
-  /// logged in when it loads [SignReport.url].
+  /// Stores the session cookie for the server so the web view is already
+  /// logged in when it loads [SignReport.url], then lets the web view be
+  /// built. A failure still opens the page (Odoo then asks to sign in).
   Future<void> _injectSessionCookie() async {
-    final uri = Uri.parse(widget.url);
-    await CookieManager.instance().setCookie(
-      url: WebUri('${uri.scheme}://${uri.host}'),
-      name: 'session_id',
-      value: widget.sessionId,
-      path: '/',
-      isHttpOnly: true,
-      isSecure: uri.scheme == 'https',
-    );
+    try {
+      final uri = Uri.parse(widget.url);
+      await CookieManager.instance().setCookie(
+        url: WebUri('${uri.scheme}://${uri.authority}'),
+        name: 'session_id',
+        value: widget.sessionId,
+        path: '/',
+        isHttpOnly: true,
+        isSecure: uri.scheme == 'https',
+      );
+    } catch (_) {}
+    if (mounted) setState(() => _ready = true);
   }
 
   /// Only the customer-facing report/signature page belongs in this screen.
@@ -119,7 +126,9 @@ class _SignReportState extends State<SignReport> {
           ),
         ),
       ),
-      body: SafeArea(top: false, child: Stack(
+      body: SafeArea(top: false, child: !_ready
+          ? Center(child: MoboLoader(color: primaryColor))
+          : Stack(
         children: [
           InAppWebView(
             initialUrlRequest: URLRequest(url: WebUri(widget.url)),
@@ -129,7 +138,9 @@ class _SignReportState extends State<SignReport> {
               mediaPlaybackRequiresUserGesture: false,
               clearCache: false,
               useOnLoadResource: true,
-              mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+              // The page carries the user's session: never let an HTTPS
+              // page pull in plain-HTTP scripts or frames.
+              mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
             ),
             shouldOverrideUrlLoading: (controller, action) async {
               final target = action.request.url;

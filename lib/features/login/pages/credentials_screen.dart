@@ -50,12 +50,17 @@ class CredentialsScreen extends StatefulWidget {
   /// Optional username to prefill; when set, focus starts on the password field.
   final String? prefilledUsername;
 
+  /// The server hides its database list but picks its own database; [database]
+  /// is empty and its name is learnt when signing in.
+  final bool serverPicksDatabase;
+
   const CredentialsScreen({
     super.key,
     required this.url,
     required this.database,
     this.isAddingAccount = false,
     this.prefilledUsername,
+    this.serverPicksDatabase = false,
   });
 
   @override
@@ -126,6 +131,35 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
     if (!formValid) {
       await HapticFeedback.lightImpact();
       return;
+    }
+
+    // The server picks its own database: learn its name first, so everything
+    // below signs in exactly as it does with a chosen one.
+    if (widget.serverPicksDatabase) {
+      final resolution = await provider.resolveServerDatabase();
+      if (!mounted) return;
+      if (resolution == ServerDatabaseResolution.twoFactorRequired) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => TotpPage(
+              protocol: provider.selectedProtocol,
+              serverUrl: provider.urlController.text.trim(),
+              database: '',
+              username: provider.emailController.text.trim(),
+              password: provider.passwordController.text.trim(),
+              pendingSessionId: provider.pendingTwoFactorSessionId,
+            ),
+          ),
+        );
+        return;
+      }
+      if (resolution == ServerDatabaseResolution.failed) {
+        await HapticFeedback.heavyImpact();
+        if (!mounted) return;
+        setState(() => inlineError = provider.errorMessage);
+        return;
+      }
     }
 
     if (widget.isAddingAccount) {
@@ -264,8 +298,13 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
       String serverUrl = widget.url.isNotEmpty
           ? widget.url
           : (current?.serverUrl ?? '');
-      String database = widget.database.isNotEmpty
-          ? widget.database
+      // On a server that picks its own database the name was resolved into
+      // the provider; never fall back to the current account's there.
+      final selectedDatabase = widget.serverPicksDatabase
+          ? provider.database ?? ''
+          : widget.database;
+      String database = selectedDatabase.isNotEmpty
+          ? selectedDatabase
           : (current?.database ?? '');
 
       serverUrl = _ensureScheme(serverUrl);
@@ -277,6 +316,10 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         return _AddAccountResult.failed;
       }
 
+      // On a server that picks its own database the account is already
+      // signed in, by resolveServerDatabase: that session is the sign-in.
+      final signedIn = await provider.takeServerDatabaseSession();
+
       // Check portal user and Field Service access BEFORE authenticate()
       // Uses an isolated client — never touches _cachedSession or SharedPreferences.
       final accessError = await OdooSessionManager.checkUserAccess(
@@ -284,6 +327,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         database: database,
         username: provider.emailController.text.trim(),
         password: provider.passwordController.text,
+        signedInSession: signedIn,
       );
       if (accessError != null) {
         biometricContext.endAccountOperation('add_account');
@@ -297,6 +341,7 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
         database: database,
         username: provider.emailController.text.trim(),
         password: provider.passwordController.text,
+        signedInSession: signedIn,
       );
 
       if (newSession == null) {

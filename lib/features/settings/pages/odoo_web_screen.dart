@@ -2,6 +2,7 @@ import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
 
 /// Where a record lives in Odoo's web client, per server version.
@@ -86,6 +87,46 @@ class _OdooWebScreenState extends State<OdooWebScreen> {
   /// Whether a page load is in progress (drives the loader overlay).
   bool _isLoading = true;
 
+  /// The Odoo server's origin (`scheme://host:port`). The signed-in web view
+  /// only navigates within it; see [_keepOnServer].
+  late final Uri _serverOrigin = () {
+    final uri = Uri.parse(widget.url);
+    return Uri(scheme: uri.scheme, host: uri.host, port: uri.port);
+  }();
+
+  /// Keeps the signed-in web view on the Odoo server.
+  ///
+  /// The page carries the user's session, so following a link to another
+  /// site inside it would show that site in a screen the user trusts as
+  /// their Odoo. Page navigations to any other origin -- and links such as
+  /// `tel:` or `mailto:` -- are handed to the system instead. Frames inside
+  /// an Odoo page and in-page schemes (`about:`, `data:`, `blob:`,
+  /// `javascript:`) are left alone.
+  Future<NavigationActionPolicy> _keepOnServer(
+    InAppWebViewController controller,
+    NavigationAction action,
+  ) async {
+    final target = action.request.url;
+    if (target == null || !action.isForMainFrame) {
+      return NavigationActionPolicy.ALLOW;
+    }
+    const inPage = {'about', 'data', 'blob', 'javascript'};
+    if (inPage.contains(target.scheme)) return NavigationActionPolicy.ALLOW;
+
+    final sameServer = target.scheme == _serverOrigin.scheme &&
+        target.host == _serverOrigin.host &&
+        target.port == _serverOrigin.port;
+    if (sameServer) return NavigationActionPolicy.ALLOW;
+
+    try {
+      await launchUrl(Uri.parse(target.toString()),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Nothing can open it: the navigation is still blocked.
+    }
+    return NavigationActionPolicy.CANCEL;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -162,9 +203,12 @@ class _OdooWebScreenState extends State<OdooWebScreen> {
                     initialSettings: InAppWebViewSettings(
                       javaScriptEnabled: true,
                       mediaPlaybackRequiresUserGesture: false,
+                      // Signed-in page: no plain-HTTP content inside HTTPS.
                       mixedContentMode:
-                          MixedContentMode.MIXED_CONTENT_COMPATIBILITY_MODE,
+                          MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
+                      useShouldOverrideUrlLoading: true,
                     ),
+                    shouldOverrideUrlLoading: _keepOnServer,
                     onLoadStart: (c, u) => setState(() => _isLoading = true),
                     onLoadStop: (c, u) => setState(() => _isLoading = false),
                     onReceivedError: (c, r, e) =>

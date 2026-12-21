@@ -36,6 +36,21 @@ class LogoutViewModel extends ChangeNotifier {
     }
   }
 
+  /// Resets every feature provider, which stops the running timer and its
+  /// notification: what a signed-out account leaves behind.
+  static void resetAccountState(BuildContext context) {
+    context.read<TimesheetProvider>().reset();
+    context.read<DashboardTaskProvider>().reset();
+    context.read<TaskProvider>().reset();
+    context.read<ShiftListProvider>().reset();
+    context.read<AssigneeProvider>().reset();
+    context.read<TimesheetListProvider>().reset();
+    context.read<TaskStatsProvider>().reset();
+    context.read<CheckInProvider>().reset();
+    context.read<MapProvider>().reset();
+    context.read<ProfileProvider>().resetState();
+  }
+
   /// Shows a progress dialog, ends the session, resets every feature provider, then replaces the
   /// navigation stack with [AppEntry] so it can pick the next screen.
   Future<void> _performLogout(BuildContext context) async {
@@ -128,18 +143,7 @@ class LogoutViewModel extends ChangeNotifier {
     await context.read<SessionService>().logout();
 
     // Reset all feature providers and bottom nav tab
-    if (context.mounted) {
-      context.read<TimesheetProvider>().reset();
-      context.read<DashboardTaskProvider>().reset();
-      context.read<TaskProvider>().reset();
-      context.read<ShiftListProvider>().reset();
-      context.read<AssigneeProvider>().reset();
-      context.read<TimesheetListProvider>().reset();
-      context.read<TaskStatsProvider>().reset();
-      context.read<CheckInProvider>().reset();
-      context.read<MapProvider>().reset();
-      context.read<ProfileProvider>().resetState();
-    }
+    if (context.mounted) resetAccountState(context);
 
     // Close dialog
     if (dialogContext != null && dialogContext!.mounted) {

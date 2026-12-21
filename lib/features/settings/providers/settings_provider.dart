@@ -470,8 +470,9 @@ class SettingsProvider extends ChangeNotifier {
   /// Clears locally stored data while keeping the user's preferences.
   ///
   /// Runs [onClearProviderCaches] first, then removes every `SharedPreferences` key
-  /// except dark mode, notifications, reduce motion and the selected language,
-  /// currency and timezone. Failures are recorded in [error].
+  /// except dark mode, notifications, reduce motion, the selected language,
+  /// currency and timezone, and the database last signed into on each
+  /// server. Failures are recorded in [error].
   Future<void> clearCache({Function? onClearProviderCaches}) async {
     try {
       _isLoading = true;
@@ -489,6 +490,9 @@ class SettingsProvider extends ChangeNotifier {
         'selected_language',
         'selected_currency',
         'selected_timezone',
+        // The database last signed into per server: it outlives a cache
+        // clear, as it outlives logout.
+        'odoo_server_database_remembered',
       ];
       final allKeys = prefs.getKeys();
 

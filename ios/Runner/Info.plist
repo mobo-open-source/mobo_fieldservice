@@ -98,10 +98,12 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Mobo Field Service uses Face ID to securely unlock the app and protect your account.</string>
 
-	<!-- Allow plain HTTP connections to self-hosted Odoo servers on internal/VPN networks -->
+	<!-- HTTPS everywhere, except plain HTTP to local-network hosts (IP addresses,
+	     .local and single-label names) for self-hosted Odoo on a LAN/VPN.
+	     The app itself also refuses HTTP to public hosts (ServerUrlPolicy). -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 </dict>

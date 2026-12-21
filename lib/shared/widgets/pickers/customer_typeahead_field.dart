@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
 import 'package:mobo_feild_service/core/const/app_colors.dart';
+import '../../../core/services/device_user_agent.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../features/tasks/services/task_service.dart';
 import 'mobo_typeahead_field.dart';
@@ -63,8 +64,12 @@ class _CustomerTypeaheadFieldState extends State<CustomerTypeaheadField> {
 
   /// The session cookie header for avatar requests (empty before the session
   /// is loaded).
-  Map<String, String> get _imageHeaders =>
-      _sessionCookie.isNotEmpty ? {'Cookie': 'session_id=$_sessionCookie'} : {};
+  Map<String, String> get _imageHeaders => _sessionCookie.isNotEmpty
+      ? {
+          'Cookie': 'session_id=$_sessionCookie',
+          'User-Agent': DeviceUserAgent.value,
+        }
+      : {};
 
   /// Builds a circular avatar for [customer], falling back to a tinted initial
   /// when the image cannot be loaded.

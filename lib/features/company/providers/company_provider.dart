@@ -401,14 +401,14 @@ class CompanyProvider extends ChangeNotifier {
       if (pendingId != null && companyIds.contains(pendingId)) {
         try {
           await _applyCompanyOnServer(session.userId!, pendingId);
-          await OdooSessionManager.refreshSession();
+          await OdooSessionManager.reauthenticateForCompanyChange();
           await OdooSessionManager.restoreSession(companyId: pendingId);
           await prefs.remove('pending_company_id');
         } catch (_) {}
       } else if (desiredId != null && currentCompanyId != desiredId && companyIds.contains(desiredId)) {
         try {
           await _applyCompanyOnServer(session.userId!, desiredId);
-          await OdooSessionManager.refreshSession();
+          await OdooSessionManager.reauthenticateForCompanyChange();
           await OdooSessionManager.restoreSession(companyId: desiredId);
         } catch (_) {}
       }
@@ -504,7 +504,7 @@ class CompanyProvider extends ChangeNotifier {
       try {
         await _applyCompanyOnServer(session.userId!, companyId);
         // After server write, refresh and restore the session to bind company context
-        await OdooSessionManager.refreshSession();
+        await OdooSessionManager.reauthenticateForCompanyChange();
         await OdooSessionManager.restoreSession(companyId: companyId);
         appliedImmediately = true;
         // Clear any previous pending

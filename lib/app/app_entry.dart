@@ -14,9 +14,11 @@ import '../core/services/session_service.dart';
 import '../core/services/module_probe.dart';
 import '../core/services/odoo_session_manager.dart';
 import '../core/services/biometric_context_service.dart';
+import '../core/services/biometric_service.dart';
 import '../core/services/connectivity_service.dart';
 import '../core/services/database_expiry_service.dart';
 import '../core/routing/page_transition.dart';
+import '../core/utils/server_url_policy.dart';
 
 import 'home_scaffold.dart';
 
@@ -59,7 +61,14 @@ class _AppEntryState extends State<AppEntry> {
 
     final session = SessionService.instance.currentSession;
     final isLoggedIn = session != null;
-    final biometricEnabled = prefs.getBool('biometric_enabled') ?? false;
+    var biometricEnabled = await BiometricService.isBiometricEnabled();
+    // App Lock relies on the device's own screen lock / biometrics. If those
+    // were removed after it was turned on, the lock could never be passed, so
+    // switch it off instead of locking the user out of the app.
+    if (biometricEnabled && !await BiometricService.isBiometricAvailable()) {
+      await BiometricService.setBiometricEnabled(false);
+      biometricEnabled = false;
+    }
 
     // Onboarding is for a first launch only: someone already signed in
     // (e.g. updating from a version without it) counts as having seen it,
@@ -77,7 +86,13 @@ class _AppEntryState extends State<AppEntry> {
     String? moduleMissingMessage;
     String? databaseExpiredMessage;
 
-    if (isLoggedIn) {
+    // A session saved for a public server over plain HTTP (allowed by older
+    // versions) would keep sending its session cookie unencrypted: end it
+    // and ask the user to sign in again with the https:// address.
+    if (isLoggedIn && !ServerUrlPolicy.isAllowed(session.serverUrl)) {
+      await SessionService.instance.logout();
+      databaseExpiredMessage = ServerUrlPolicy.message;
+    } else if (isLoggedIn) {
       sessionValid = await OdooSessionManager.isSessionValid();
 
       if (sessionValid) {
@@ -91,7 +106,13 @@ class _AppEntryState extends State<AppEntry> {
           // way an awaited call would, so the catch below still works
           // the same.
           final results = await Future.wait([
-            client.callRPC('/web/session/get_session_info', 'call', {}),
+            // Through the session manager: a session ended in Odoo since the
+            // last start signs out to sign-in, saying why.
+            OdooSessionManager.safeCallRPC(
+              '/web/session/get_session_info',
+              'call',
+              {},
+            ),
             // For every user, not only administrators: Odoo shows the
             // module list to administrators only (see ModuleProbe).
             ModuleProbe.installed(const [

@@ -4,7 +4,7 @@
 ![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![iOS](https://img.shields.io/badge/iOS-000000?style=for-the-badge&logo=ios&logoColor=white)
-![Odoo](https://img.shields.io/badge/Odoo-14--20-875A7B.svg?style=for-the-badge&logo=odoo&logoColor=white)
+![Odoo](https://img.shields.io/badge/Odoo-Field%20Service-875A7B.svg?style=for-the-badge&logo=odoo&logoColor=white)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=for-the-badge)
 
 Mobo Field Service for Odoo is a mobile app that brings Odoo Field Service to Android and iOS. Built with Flutter, it lets technicians and field managers plan their day, reach the customer, track their time and close jobs on site — with every change read from and saved to your own Odoo database in real time.
@@ -105,7 +105,7 @@ test/             # Unit and widget tests
 
 ### Prerequisites
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `>=3.9.2 <4.0.0`)
-- Odoo Instance (Tested Versions: 14 - 19 Community & Enterprise, and Odoo 20) with Field Service installed
+- Odoo Instance (Community or Enterprise) with Field Service installed
 - Android Studio / VS Code
 
 ### Installation
@@ -134,10 +134,12 @@ Release builds are signed with the key described in `android/key.properties`, wh
 keytool -genkeypair -v -keystore android/upload-keystore.jks -storetype PKCS12 \
   -alias upload -keyalg RSA -keysize 2048 -validity 10000
 cp android/key.properties.example android/key.properties   # then fill in your passwords
-flutter build appbundle --release
+flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
 ```
 
-Without `key.properties` the release build falls back to the debug key, so `flutter run --release` still works. Never commit `key.properties` or a keystore — both are git-ignored.
+Without `key.properties` a release build stops with an error rather than signing with the public debug key; use a debug or profile build (`flutter run`, `flutter run --profile`) for local testing. Never commit `key.properties` or a keystore — both are git-ignored.
+
+R8 shrinks and obfuscates the Android code in every release build. `--obfuscate --split-debug-info` does the same for the Dart code; keep the `build/symbols` folder of each published build to read its crash stack traces (`flutter symbolize`).
 
 ##  Configuration
 
@@ -159,7 +161,9 @@ The defaults live in `lib/core/const/map_endpoints.dart`.
 
 ### Plain HTTP Servers
 
-Many Odoo servers are self-hosted on a LAN or VPN without a certificate, so the app allows `http://` addresses (`usesCleartextTraffic` on Android, `NSAllowsArbitraryLoads` on iOS). On such a server the password and all data travel unencrypted, and the login screen shows a warning when `http://` is selected. Use `https://` wherever possible.
+Public servers must use `https://`. Plain `http://` is accepted only for servers on a local network or VPN, since many self-hosted Odoo servers there have no certificate: `localhost`, private and link-local IP addresses (`10.x`, `172.16–31.x`, `192.168.x`, `169.254.x`, `100.64.x`, IPv6 ULA / link-local), single-label host names and `.local`, `.lan`, `.home.arpa`, `.internal` names. The rule is enforced in the app (`lib/core/utils/server_url_policy.dart`) before anything is sent, and a saved session for a public `http://` server is signed out. On iOS, App Transport Security allows only local-network HTTP (`NSAllowsLocalNetworking`).
+
+On an allowed `http://` server the password and all data still travel unencrypted, so the login screen shows a warning, and the password can't be entered until the user confirms they understand the connection is not secure (asked once per server). Use `https://` wherever possible.
 
 ##  Troubleshooting
 

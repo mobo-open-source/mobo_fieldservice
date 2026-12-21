@@ -25,6 +25,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   /// Message explaining the last failure, shown above the retry button.
   String? _errorMessage;
 
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +33,18 @@ class _AppLockScreenState extends State<AppLockScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _performAuthentication();
     });
+  }
+
+  /// Turns App Lock off and opens the app.
+  ///
+  /// Used when the device can no longer verify the user (its screen lock or
+  /// biometrics were removed after App Lock was turned on): the lock could
+  /// never be passed, so it is switched off rather than locking the user out.
+  Future<void> _disableLockAndContinue() async {
+    await BiometricService.setBiometricEnabled(false);
+    if (!mounted) return;
+    setState(() => _isAuthenticating = false);
+    widget.onAuthenticationSuccess?.call();
   }
 
   /// Runs the biometric prompt and updates the UI with the outcome.
@@ -50,14 +63,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
       // Check if biometric is available first
       final isAvailable = await BiometricService.isBiometricAvailable();
       if (!isAvailable) {
-        if (mounted) {
-          setState(() {
-            _isAuthenticating = false;
-            _authenticationFailed = true;
-            _errorMessage =
-                'Biometric authentication is not available on this device. Please disable biometric lock in settings.';
-          });
-        }
+        if (mounted) await _disableLockAndContinue();
         return;
       }
 
@@ -78,6 +84,8 @@ class _AppLockScreenState extends State<AppLockScreen> {
 
           // Call the callback to notify parent widget
           widget.onAuthenticationSuccess?.call();
+        } else if (result.deviceLockMissing) {
+          await _disableLockAndContinue();
         } else {
           setState(() {
             _authenticationFailed = true;

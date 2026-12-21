@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'secure_storage_service.dart';
+
 /// Outcome of a biometric authentication attempt. Carries the specific,
 /// human-readable reason for a failure (courtesy of
 /// [BiometricService.getErrorMessage]) instead of collapsing every failure
@@ -17,17 +19,38 @@ class BiometricAuthResult {
   final bool success;
   /// User-readable reason for the failure, or null on success.
   final String? errorMessage;
+  /// The `local_auth` error code behind the failure (e.g. `NotEnrolled`), or
+  /// null on success or when the failure had no platform code.
+  final String? errorCode;
 
   /// Private constructor; use [BiometricAuthResult.success] or [BiometricAuthResult.failure].
-  const BiometricAuthResult._({required this.success, this.errorMessage});
+  const BiometricAuthResult._({
+    required this.success,
+    this.errorMessage,
+    this.errorCode,
+  });
 
   /// Creates a successful result.
   factory BiometricAuthResult.success() =>
       const BiometricAuthResult._(success: true);
 
-  /// Creates a failed result carrying [message].
-  factory BiometricAuthResult.failure(String message) =>
-      BiometricAuthResult._(success: false, errorMessage: message);
+  /// Creates a failed result carrying [message] and, if known, the platform [code].
+  factory BiometricAuthResult.failure(String message, {String? code}) =>
+      BiometricAuthResult._(success: false, errorMessage: message, errorCode: code);
+
+  /// Error codes meaning the device has no screen lock or biometrics set up,
+  /// so it cannot verify the user at all (as opposed to a cancelled or
+  /// failed attempt, which can simply be retried).
+  static const _noDeviceLockCodes = {
+    'NotAvailable',
+    'NotEnrolled',
+    'PasscodeNotSet',
+  };
+
+  /// Whether the failure means the device can no longer authenticate the user
+  /// (for example, the screen lock was removed after App Lock was turned on).
+  bool get deviceLockMissing =>
+      !success && errorCode != null && _noDeviceLockCodes.contains(errorCode);
 }
 
 /// Service for handling biometric authentication
@@ -83,16 +106,37 @@ class BiometricService {
     }
   }
 
-  /// Check if biometric authentication is enabled in app settings
+  /// Storage key of the App Lock setting.
+  static const _enabledKey = 'biometric_enabled';
+
+  /// Check if biometric authentication is enabled in app settings.
+  ///
+  /// The setting lives in secure storage: in plain shared preferences anyone
+  /// with access to the app's files could switch the lock off. A value left
+  /// there by an older version is moved across on first read.
   static Future<bool> isBiometricEnabled() async {
+    final storage = SecureStorageService.instance;
+    try {
+      final stored = await storage.readSetting(_enabledKey);
+      if (stored != null) return stored == 'true';
+    } catch (_) {}
+
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('biometric_enabled') ?? false;
+    final legacy = prefs.getBool(_enabledKey);
+    if (legacy != null) {
+      try {
+        await storage.writeSetting(_enabledKey, '$legacy');
+        await prefs.remove(_enabledKey);
+      } catch (_) {}
+    }
+    return legacy ?? false;
   }
 
   /// Enable or disable biometric authentication in app settings
   static Future<void> setBiometricEnabled(bool enabled) async {
+    await SecureStorageService.instance.writeSetting(_enabledKey, '$enabled');
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('biometric_enabled', enabled);
+    await prefs.remove(_enabledKey);
   }
 
   /// Perform biometric authentication.
@@ -110,6 +154,7 @@ class BiometricService {
       if (_localAuth == null) {
         return BiometricAuthResult.failure(
           'Biometric authentication is not available on this device',
+          code: 'NotAvailable',
         );
       }
 
@@ -117,6 +162,7 @@ class BiometricService {
       if (!isAvailable) {
         return BiometricAuthResult.failure(
           'Biometric authentication is not available on this device',
+          code: 'NotAvailable',
         );
       }
 
@@ -137,7 +183,7 @@ class BiometricService {
               'Authentication was cancelled or did not match',
             );
     } on PlatformException catch (e) {
-      return BiometricAuthResult.failure(getErrorMessage(e));
+      return BiometricAuthResult.failure(getErrorMessage(e), code: e.code);
     } catch (e) {
       return BiometricAuthResult.failure(
         'Biometric authentication failed. Please try again.',
