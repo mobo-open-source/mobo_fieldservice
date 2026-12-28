@@ -10,6 +10,7 @@ import '../features/login/pages/server_setup_screen.dart';
 import '../features/login/pages/app_lock_screen.dart';
 import '../features/login/pages/get_started_screen.dart';
 
+import '../core/exceptions/app_exceptions.dart';
 import '../core/services/session_service.dart';
 import '../core/services/module_probe.dart';
 import '../core/services/odoo_session_manager.dart';
@@ -97,7 +98,7 @@ class _AppEntryState extends State<AppEntry> {
 
       if (sessionValid) {
         try {
-          final client = await OdooSessionManager.getClientEnsured();
+          await OdooSessionManager.getClientEnsured();
 
           // The session sanity check and the module check are both
           // independent reads — firing them together instead of one
@@ -119,7 +120,7 @@ class _AppEntryState extends State<AppEntry> {
               'industry_fsm',
               'hr_attendance',
               'planning_field_service',
-            ], call: client.callKw),
+            ], call: OdooSessionManager.safeCallKwWithoutCompany),
           ]);
 
           // Field Service & HR Attendance modules check
@@ -191,13 +192,14 @@ class _AppEntryState extends State<AppEntry> {
             }
           }
         } catch (e) {
-          // Only a genuine expired/invalid session should kick the user
+          // Only a session Odoo itself ended (the session manager checks, and
+          // throws an AuthException) should kick the user
           // back to Server Setup here. Previously *any* exception from this
           // sanity check — a DNS blip, a request timeout, a transient 5xx —
           // was treated identically to a real auth failure, which is why
           // the app appeared to "auto logout" on ordinary network hiccups
           // (very common right after a cold start, when this check runs).
-          if (OdooSessionManager.isAuthError(e)) {
+          if (e is AuthException) {
             forceServerSetup = true;
           } else {
             // Network/transient error — we can't confirm the module check,

@@ -753,6 +753,7 @@ class _TimesheetFormSheetState extends State<_TimesheetFormSheet> {
   Map<String, String> get _imageHeaders => _sessionCookie.isNotEmpty
       ? {
           'Cookie': 'session_id=$_sessionCookie',
+          ...OdooSessionManager.skipSessionRotationHeader,
           'User-Agent': DeviceUserAgent.value,
         }
       : {};

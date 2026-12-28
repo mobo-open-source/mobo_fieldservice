@@ -2403,6 +2403,7 @@ class TaskService {
         Uri.parse(reportUrl),
         headers: {
           'Cookie': 'session_id=$sessionId',
+          ...OdooSessionManager.skipSessionRotationHeader,
           'User-Agent': DeviceUserAgent.value,
         },
       );
@@ -2477,6 +2478,7 @@ class TaskService {
         Uri.parse(reportUrl),
         headers: {
           'Cookie': 'session_id=${session.sessionId}',
+          ...OdooSessionManager.skipSessionRotationHeader,
           'User-Agent': DeviceUserAgent.value,
         },
       );

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
 
+import '../../../core/exceptions/app_exceptions.dart';
 import '../../../core/utils/silent_refresh_gate.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../services/check_in_service.dart';
 
@@ -352,7 +354,8 @@ class CheckInProvider extends ChangeNotifier {
     if (raw.contains('No internet') || raw.contains('SocketException')) {
       return 'No internet connection. Please check your network.';
     }
-    if (error is OdooSessionExpiredException) {
+    if (error is ServerUnreachableException) return error.message;
+    if (error is OdooSessionExpiredException || error is AuthException) {
       return 'Session expired. Please log in again.';
     }
     if (error is Exception && raw.startsWith('Exception: ')) {
@@ -398,9 +401,6 @@ class CheckInProvider extends ChangeNotifier {
       return cleanMessage;
     }
 
-    if (raw.contains('Session') || raw.contains('401') || raw.contains('403')) {
-      return 'Session expired. Please log in again.';
-    }
     return cleanMessage != null &&
             cleanMessage.isNotEmpty &&
             cleanMessage.length <= 200

@@ -26,17 +26,6 @@ OdooSession _session(String database) => OdooSession(
   serverVersion: '18',
 );
 
-/// What Odoo answers a sign-in to a database its `db_name` / `dbfilter` no
-/// longer serves.
-const _databaseNotFound = {
-  'code': 200,
-  'message': 'Odoo Server Error',
-  'data': {
-    'name': 'odoo.exceptions.AccessError',
-    'message': 'Database not found.',
-  },
-};
-
 /// A local stand-in for Odoo that answers every request with [error].
 Future<HttpServer> _odoo(Map<String, dynamic> error) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -45,6 +34,22 @@ Future<HttpServer> _odoo(Map<String, dynamic> error) async {
     request.response
       ..headers.contentType = ContentType.json
       ..write(jsonEncode({'jsonrpc': '2.0', 'id': null, 'error': error}));
+    await request.response.close();
+  });
+  return server;
+}
+
+/// A local stand-in for a healthy Odoo that no longer serves the session's
+/// database (`db_name` / `dbfilter`): a 404 for everything but its health page.
+Future<HttpServer> _odooWithoutTheDatabase() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) async {
+    await utf8.decoder.bind(request).join();
+    if (request.uri.path == '/web/health') {
+      request.response.write(jsonEncode({'status': 'pass'}));
+    } else {
+      request.response.statusCode = 404;
+    }
     await request.response.close();
   });
   return server;
@@ -88,14 +93,17 @@ void main() {
   test(
     'a database the server no longer serves signs the account out',
     () async {
-      final server = await _odoo(_databaseNotFound);
+      final server = await _odooWithoutTheDatabase();
       addTearDown(() => server.close(force: true));
       final url = 'http://127.0.0.1:${server.port}';
       final session = await _signedInTo(url);
       expect(await OdooSessionManager.getCurrentSession(), isNotNull);
 
       await expectLater(
-        OdooSessionManager.renewSession(OdooClient(url), session),
+        OdooSessionManager.renewSession(
+          OdooClient(url, sessionId: session.odooSession),
+          session,
+        ),
         throwsA(
           isA<AuthException>().having(
             (e) => e.message,
@@ -114,13 +122,13 @@ void main() {
     },
   );
 
-  test('a refused password signs the account out too', () async {
+  test('a fault of Odoo\'s own keeps the session', () async {
     final server = await _odoo({
       'code': 200,
       'message': 'Odoo Server Error',
       'data': {
-        'name': 'odoo.exceptions.AccessDenied',
-        'message': 'Access Denied',
+        'name': 'psycopg2.OperationalError',
+        'message': 'The database is starting up',
       },
     });
     addTearDown(() => server.close(force: true));
@@ -128,11 +136,14 @@ void main() {
     final session = await _signedInTo(url);
 
     await expectLater(
-      OdooSessionManager.renewSession(OdooClient(url), session),
-      throwsA(isA<AuthException>()),
+      OdooSessionManager.renewSession(
+        OdooClient(url, sessionId: session.odooSession),
+        session,
+      ),
+      throwsA(isNot(isA<AuthException>())),
     );
-    expect(rejections, hasLength(1));
-    expect(await OdooSessionManager.getCurrentSession(), isNull);
+    expect(rejections, isEmpty);
+    expect(await OdooSessionManager.getCurrentSession(), isNotNull);
   });
 
   test('a server that cannot be reached keeps the session', () async {
@@ -142,7 +153,10 @@ void main() {
     final session = await _signedInTo(url);
 
     await expectLater(
-      OdooSessionManager.renewSession(OdooClient(url), session),
+      OdooSessionManager.renewSession(
+        OdooClient(url, sessionId: session.odooSession),
+        session,
+      ),
       throwsA(isNot(isA<AuthException>())),
     );
     expect(rejections, isEmpty);

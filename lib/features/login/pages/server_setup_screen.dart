@@ -202,8 +202,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
             
                         if (domain.trim().isNotEmpty) {
                           _urlDebounce?.cancel();
-                          if (!provider.isLoadingDatabases &&
-                              provider.isValidUrl(domain)) {
+                          if (provider.isValidUrl(domain)) {
                             setState(() {
                               dbHasError = false;
                               inlineError = null;
@@ -223,20 +222,14 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         selectedProtocol: provider.selectedProtocol,
                         isLoading: provider.isLoadingDatabases,
                         onProtocolAutoDetected: () {
-                          // A full URL with protocol was typed/pasted; trigger immediate DB fetch
-                          // Normalize current field state and run fetch without requiring suggestion selection
+                          // A full URL with protocol was typed/pasted: normalize the field state.
+                          // onChanged follows with the bare address, and looks it up.
                           setState(() {
                             _awaitingSuggestionSelection = false;
                             inlineError = null;
                             dbHasError = false;
                             _shouldValidate = false;
                           });
-                          _urlDebounce?.cancel();
-                          final trimmed = provider.urlController.text.trim();
-                          if (trimmed.isNotEmpty && provider.isValidUrl(trimmed)) {
-                            provider.formKey.currentState?.validate();
-                            provider.fetchDatabaseList();
-                          }
                         },
                         autovalidateMode: _shouldValidate
                             ? AutovalidateMode.onUserInteraction
@@ -296,6 +289,9 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           }
                         },
                         onProtocolChanged: (protocol) {
+                          if (inlineError != null) {
+                            setState(() => inlineError = null);
+                          }
                           provider.setProtocol(protocol);
                           provider.clearSettledDatabase();
                           // Re-fetch databases when protocol changes if URL is valid

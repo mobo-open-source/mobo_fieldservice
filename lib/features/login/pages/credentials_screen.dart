@@ -94,6 +94,8 @@ class _CredentialsScreenState extends State<CredentialsScreen> {
     // Set the URL and database from the previous screen
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _provider.urlController.text = widget.url;
+      // The provider may already be looking up the last used server.
+      _provider.clearSettledDatabase();
       _provider.setDatabase(widget.database);
 
       // Set prefilled username if provided

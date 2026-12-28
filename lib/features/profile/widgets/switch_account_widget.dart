@@ -1,10 +1,9 @@
 import '../../../shared/widgets/animations/animations.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:http/http.dart' as http;
+import 'package:odoo_rpc/odoo_rpc.dart' show OdooException;
 
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,7 +20,6 @@ import '../../dashboard/provider/task_stats_provider.dart';
 import '../../login/pages/credentials_screen.dart';
 import '../../login/pages/otp_page.dart';
 import '../../login/providers/login_provider.dart';
-import '../../login/services/odoo_totp_service.dart';
 import '../../../core/routing/page_transition.dart';
 import '../../../features/dashboard/provider/dashboard_task_provider.dart';
 import '../../../features/tasks/provider/task_provider.dart';
@@ -467,10 +465,17 @@ class SwitchAccountWidget extends StatelessWidget {
           return;
         }
 
+        // A web page, or a fault of Odoo's own, is not a refused sign-in,
+        // whatever words its text contains.
+        final serverFailed =
+            e is FormatException ||
+            (e is OdooException && !errorStr.contains('AccessDenied'));
+
         // Handle re-authentication case
-        if (errorStr.toLowerCase().contains('authentication') ||
-            errorStr.toLowerCase().contains('password') ||
-            errorStr.toLowerCase().contains('credentials')) {
+        if (!serverFailed &&
+            (errorStr.toLowerCase().contains('authentication') ||
+                errorStr.toLowerCase().contains('password') ||
+                errorStr.toLowerCase().contains('credentials'))) {
           Navigator.push(
             context,
             dynamicRoute(
@@ -641,6 +646,7 @@ class SwitchAccountWidget extends StatelessWidget {
           ? {
               'Cookie': 'session_id=$sessionId',
               'User-Agent': DeviceUserAgent.value,
+              ...OdooSessionManager.skipSessionRotationHeader,
             }
           : null,
       fit: BoxFit.cover,
@@ -831,7 +837,7 @@ class SwitchAccountWidget extends StatelessWidget {
   /// Returns true when the stored session was still fully authenticated
   /// server-side and is now the active one. Returns false when the server
   /// says it can't be used (ended, rotated away, belongs to another
-  /// database). Throws the network error when the server can't be reached,
+  /// database). Throws when the server can't be reached or can't tell,
   /// and `__access_denied__:` when the session is valid but the account may
   /// not use this app.
   Future<bool> _restoreStoredSession({
@@ -842,19 +848,13 @@ class SwitchAccountWidget extends StatelessWidget {
     required String password,
     required String sessionId,
   }) async {
-    Map<String, dynamic> info;
-    try {
-      info = await OdooTotpService().fetchSessionInfo(
-        serverUrl: serverUrl,
-        sessionId: sessionId,
-      );
-    } catch (e) {
-      // Unreachable says nothing about the session.
-      if (e is IOException || e is TimeoutException) rethrow;
-      if (e is http.ClientException) rethrow;
-      // Expired or MFA-pending — nothing restorable.
-      return false;
-    }
+    // Throws when the server can't tell, and the switch fails as it is: only
+    // a session Odoo no longer has (expired, MFA-pending) needs a sign-in.
+    final info = await OdooSessionManager.sessionInfoOf(
+      serverUrl: serverUrl,
+      sessionId: sessionId,
+    );
+    if (info == null) return false;
 
     final uid = info['uid'];
     if (uid == null || uid == false) return false;

@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobo_feild_service/core/exceptions/app_exceptions.dart';
 import 'package:mobo_feild_service/core/models/appsession.dart';
+import 'package:mobo_feild_service/core/services/connectivity_service.dart';
 import 'package:mobo_feild_service/core/services/odoo_session_manager.dart';
 import 'package:mobo_feild_service/core/services/session_service.dart';
 import 'package:odoo_rpc/odoo_rpc.dart';
@@ -92,6 +93,17 @@ void main() {
         expect(odoo.paths, isNot(contains('/web/session/authenticate')));
       },
     );
+
+    test('a 404 page while Odoo has no database keeps the session', () async {
+      await signIn();
+      odoo.callKw = _Answer.notFoundPage;
+      odoo.sessionInfo = _Answer.notFoundPage;
+      odoo.healthy = false;
+
+      await expectLater(readUser(), throwsA(isA<ServerUnreachableException>()));
+      expect(rejections, isEmpty);
+      expect(await OdooSessionManager.getCurrentSession(), isNotNull);
+    });
 
     test('concurrent failures sign out once', () async {
       await signIn();
@@ -289,6 +301,9 @@ class _Odoo {
   _Answer callKw = _Answer.ok;
   _Answer sessionInfo = _Answer.ok;
 
+  /// Whether Odoo can reach its database, as its health page tells.
+  bool healthy = true;
+
   /// `Set-Cookie` header to attach to `call_kw` answers.
   String? setCookie;
 
@@ -316,6 +331,12 @@ class _Odoo {
       return _answer(request, answer, [
         {'id': 2},
       ], setCookie: setCookie);
+    }
+    if (path == '/web/health') {
+      request.response
+        ..statusCode = healthy ? 200 : 500
+        ..write(jsonEncode({'status': healthy ? 'pass' : 'fail'}));
+      return request.response.close();
     }
     request.response.statusCode = 404;
     await request.response.close();

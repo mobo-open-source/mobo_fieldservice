@@ -54,6 +54,7 @@ class SessionService extends ChangeNotifier {
       onSessionCleared: () {
         clearSession();
       },
+      onSessionIdRotated: _replaceSessionId,
     );
 
     // Load current session
@@ -89,6 +90,16 @@ class SessionService extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// Gives the stored account that had [previousId] the id Odoo replaced it
+  /// with, also when it is not the active one.
+  Future<void> _replaceSessionId(String previousId, String id) async {
+    for (final account in _storedAccounts.toList()) {
+      if (account['sessionId'] != previousId) continue;
+      account['sessionId'] = id;
+      await SecureStorageService.instance.writeAccountSessionId(account, id);
+    }
   }
 
   /// Whether the stored [account] is [session]'s user on its server and
@@ -222,9 +233,12 @@ class SessionService extends ChangeNotifier {
     );
 
     if (!currentExists) {
-      await storeAccount(_currentSession!, '');
-
-      // Store with empty password initially
+      // A server that never answers must not hold up the start of the app. The
+      // account is still stored if the answer comes later.
+      await storeAccount(
+        _currentSession!,
+        '',
+      ).timeout(const Duration(seconds: 15), onTimeout: () {});
     }
   }
 
@@ -308,7 +322,10 @@ class SessionService extends ChangeNotifier {
         final client = OdooClient(
           session.serverUrl,
           sessionId: session.odooSession,
-          httpClient: OdooHttpClient(),
+          httpClient: OdooHttpClient(
+            null,
+            OdooSessionManager.skipSessionRotationHeader,
+          ),
         );
 
         final userDetails = OdooBinaryNormalizer.normalize(
@@ -366,7 +383,8 @@ class SessionService extends ChangeNotifier {
         'serverUrl': normalizedUrl,
 
         // DON'T store password here - use secure storage
-        'sessionId': session.sessionId,
+        // Odoo may have replaced the id while the details were fetched.
+        'sessionId': OdooSessionManager.latestSessionId(session.sessionId),
       };
 
       // Mark all other accounts as not current only if this account is being marked as current

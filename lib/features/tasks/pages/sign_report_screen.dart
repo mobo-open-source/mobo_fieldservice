@@ -1,8 +1,10 @@
 import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
+import 'package:mobo_feild_service/core/services/odoo_session_manager.dart';
 
 /// Full-screen web view of the customer-facing "sign report" page of a task.
 ///
@@ -39,8 +41,20 @@ class _SignReportState extends State<SignReport> {
   @override
   void initState() {
     super.initState();
+    OdooSessionManager.openWebViews.add(_keepSession);
     _injectSessionCookie();
   }
+
+  @override
+  void dispose() {
+    OdooSessionManager.openWebViews.remove(_keepSession);
+    unawaited(_keepSession());
+    super.dispose();
+  }
+
+  /// Keeps the app on the id Odoo may have given this page's session.
+  Future<void> _keepSession() =>
+      OdooSessionManager.adoptWebViewSession(widget.url, widget.sessionId);
 
   /// Stores the session cookie for the server so the web view is already
   /// logged in when it loads [SignReport.url], then lets the web view be
@@ -131,7 +145,10 @@ class _SignReportState extends State<SignReport> {
           : Stack(
         children: [
           InAppWebView(
-            initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+            initialUrlRequest: URLRequest(
+              url: WebUri(widget.url),
+              headers: OdooSessionManager.skipSessionRotationHeader,
+            ),
             initialSettings: InAppWebViewSettings(
               javaScriptEnabled: true,
               useShouldOverrideUrlLoading: true,
@@ -175,6 +192,7 @@ class _SignReportState extends State<SignReport> {
             onLoadStart: (c, u) => setState(() => _isLoading = true),
             onLoadStop: (c, u) {
               setState(() => _isLoading = false);
+              unawaited(_keepSession());
               // Fallback for a redirect that slipped past the check above.
               final uri = u == null ? null : Uri.tryParse(u.toString());
               if (uri != null && _isBackend(uri)) _finish();

@@ -262,7 +262,11 @@ void main() {
         _Server(
           list: _accessDenied,
           picksDatabase: true,
-          onLoginPage: () => provider.urlController.text = 'other.example.com',
+          onLoginPage: () {
+            // What the address field does on every edit.
+            provider.urlController.text = 'other.example.com';
+            provider.clearSettledDatabase();
+          },
         ),
       );
       provider.urlController.text = 'erp.example.com';
