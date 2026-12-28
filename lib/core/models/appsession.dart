@@ -196,9 +196,9 @@ class AppSessionData {
 
       serverUrl = normalizeServerUrl(serverUrl);
 
-      // The password is only needed to sign in again silently once the
-      // session expires; the session id alone restores the session. Without
-      // a password the user is asked to log in again when it expires.
+      // The session id alone restores the session. The password never
+      // brings back a session the server ended: only a company switch, and
+      // a switch to an account with no saved session, sign in with it.
       final password = await _readPassword(
         serverUrl,
         database,

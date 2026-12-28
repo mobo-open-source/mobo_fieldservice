@@ -6,6 +6,7 @@ import 'package:odoo_rpc/odoo_rpc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/appsession.dart';
 import '../utils/server_url_utils.dart';
+import 'odoo_http_client.dart';
 import 'odoo_session_manager.dart';
 import 'secure_storage_service.dart';
 
@@ -53,6 +54,7 @@ class SessionService extends ChangeNotifier {
       onSessionCleared: () {
         clearSession();
       },
+      onSessionIdRotated: _replaceSessionId,
     );
 
     // Load current session
@@ -76,10 +78,40 @@ class SessionService extends ChangeNotifier {
   }
 
   /// Replaces the active session with [newSession] and notifies listeners.
+  ///
+  /// The stored account it belongs to takes its session id, which changes
+  /// when Odoo rotates it, so a later switch back and logout use a live id.
   void updateSession(AppSessionData newSession) {
     _currentSession = newSession;
+    final sessionId = newSession.sessionId;
+    if (sessionId.isNotEmpty) {
+      for (final account in _storedAccounts) {
+        if (_isAccountOf(account, newSession)) account['sessionId'] = sessionId;
+      }
+    }
     notifyListeners();
   }
+
+  /// Gives the stored account that had [previousId] the id Odoo replaced it
+  /// with, also when it is not the active one.
+  Future<void> _replaceSessionId(String previousId, String id) async {
+    for (final account in _storedAccounts.toList()) {
+      if (account['sessionId'] != previousId) continue;
+      account['sessionId'] = id;
+      await SecureStorageService.instance.writeAccountSessionId(account, id);
+    }
+  }
+
+  /// Whether the stored [account] is [session]'s user on its server and
+  /// database.
+  static bool _isAccountOf(
+    Map<String, dynamic> account,
+    AppSessionData session,
+  ) =>
+      account['userId']?.toString() == session.userId.toString() &&
+      normalizeServerUrl(account['serverUrl']?.toString() ?? '') ==
+          normalizeServerUrl(session.serverUrl) &&
+      account['database'] == session.database;
 
   /// Drops the in-memory active session and notifies listeners.
   void clearSession() {
@@ -92,7 +124,27 @@ class SessionService extends ChangeNotifier {
   ///
   /// Each step runs even if an earlier one fails, so no credential is left
   /// behind because, say, the active session couldn't be read.
+  ///
+  /// Every session the device forgets is ended on the server too, the active
+  /// one under the id Odoo last rotated it to: otherwise it stays live in
+  /// Odoo's Devices list with nothing left on the device to use or end it.
   Future<void> logout() async {
+    final ending = <(String, String)>[];
+    try {
+      final active = await OdooSessionManager.getCurrentSession();
+      final activeId = await OdooSessionManager.liveSessionId();
+      if (active != null) ending.add((active.serverUrl, activeId));
+      for (final account in _storedAccounts) {
+        if (active != null && _isAccountOf(account, active)) continue;
+        ending.add((
+          (account['serverUrl'] ?? account['url'])?.toString() ?? '',
+          account['sessionId']?.toString() ?? '',
+        ));
+      }
+    } catch (_) {
+      // Nothing to end on the server; the local sign-out still runs.
+    }
+
     try {
       await OdooSessionManager.logout();
     } catch (_) {}
@@ -104,6 +156,17 @@ class SessionService extends ChangeNotifier {
     await _clearPasswordCaches();
 
     clearSession();
+
+    // Fired and not awaited: a slow or unreachable server must not hold up
+    // the sign-out itself.
+    for (final (serverUrl, sessionId) in ending) {
+      unawaited(
+        OdooSessionManager.endServerSession(
+          serverUrl: serverUrl,
+          sessionId: sessionId,
+        ),
+      );
+    }
   }
 
   // Account management methods
@@ -170,9 +233,12 @@ class SessionService extends ChangeNotifier {
     );
 
     if (!currentExists) {
-      await storeAccount(_currentSession!, '');
-
-      // Store with empty password initially
+      // A server that never answers must not hold up the start of the app. The
+      // account is still stored if the answer comes later.
+      await storeAccount(
+        _currentSession!,
+        '',
+      ).timeout(const Duration(seconds: 15), onTimeout: () {});
     }
   }
 
@@ -256,6 +322,10 @@ class SessionService extends ChangeNotifier {
         final client = OdooClient(
           session.serverUrl,
           sessionId: session.odooSession,
+          httpClient: OdooHttpClient(
+            null,
+            OdooSessionManager.skipSessionRotationHeader,
+          ),
         );
 
         final userDetails = OdooBinaryNormalizer.normalize(
@@ -313,7 +383,8 @@ class SessionService extends ChangeNotifier {
         'serverUrl': normalizedUrl,
 
         // DON'T store password here - use secure storage
-        'sessionId': session.sessionId,
+        // Odoo may have replaced the id while the details were fetched.
+        'sessionId': OdooSessionManager.latestSessionId(session.sessionId),
       };
 
       // Mark all other accounts as not current only if this account is being marked as current
@@ -520,6 +591,22 @@ class SessionService extends ChangeNotifier {
     _storedAccounts.removeAt(accountIndex);
     await _saveStoredAccountsWithRetry();
     await SecureStorageService.instance.deleteAccountSessionId(accountData);
+
+    // Nothing on the device could end its session once it is gone, so it is
+    // ended on the server now rather than left live in Odoo's Devices. Not
+    // the active session, which the app is still using.
+    final sessionId = accountData['sessionId']?.toString() ?? '';
+    if (sessionId.isNotEmpty &&
+        sessionId != await OdooSessionManager.liveSessionId()) {
+      unawaited(
+        OdooSessionManager.endServerSession(
+          serverUrl:
+              (accountData['serverUrl'] ?? accountData['url'])?.toString() ??
+              '',
+          sessionId: sessionId,
+        ),
+      );
+    }
 
     // Drop the account's saved password too. Leaving it behind orphans a
     // credential in the keychain that nothing can reach any more, and a

@@ -77,7 +77,9 @@ class ModuleProbe {
           'attributes': ['type'],
         },
       });
-      names = info is Map ? {for (final k in info.keys) k.toString()} : null;
+      // No answer to the question is not "no such model".
+      if (info is! Map) throw const FormatException('Unexpected response');
+      names = {for (final k in info.keys) k.toString()};
     } on OdooException catch (e) {
       // The server answered: an unknown model ("KeyError: 'hr.attendance'").
       if (!isMissingModel(e)) rethrow;
@@ -88,7 +90,16 @@ class ModuleProbe {
   }
 
   /// Odoo's answer for a model it doesn't have.
+  ///
+  /// Told from the type of the fault when Odoo names it: the traceback of
+  /// another one, such as its database being down, can mention a KeyError.
   static bool isMissingModel(Object error) {
+    final fault = error is OdooException ? error.error : null;
+    final data = fault is Map ? fault['data'] : null;
+    final name = data is Map ? data['name']?.toString() ?? '' : '';
+    if (name.isNotEmpty) {
+      return name.endsWith('KeyError') || name.endsWith('NotFound');
+    }
     final raw = error.toString();
     return raw.contains('KeyError') ||
         raw.contains("doesn't exist") ||
@@ -130,10 +141,11 @@ class ModuleProbe {
           'fields': ['name'],
         },
       });
+      // No answer to the question is not "not installed".
+      if (rows is! List) throw const FormatException('Unexpected response');
       return {
-        if (rows is List)
-          for (final r in rows)
-            if (r is Map) r['name'].toString(),
+        for (final r in rows)
+          if (r is Map) r['name'].toString(),
       };
     } on OdooException {
       // Not an administrator: Odoo refuses the module list.

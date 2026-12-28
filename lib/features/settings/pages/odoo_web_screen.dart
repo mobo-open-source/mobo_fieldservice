@@ -1,9 +1,11 @@
 import 'package:mobo_feild_service/shared/widgets/loaders/mobo_loader.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mobo_feild_service/core/const/app_colors.dart';
+import 'package:mobo_feild_service/core/services/odoo_session_manager.dart';
 
 /// Where a record lives in Odoo's web client, per server version.
 ///
@@ -130,8 +132,20 @@ class _OdooWebScreenState extends State<OdooWebScreen> {
   @override
   void initState() {
     super.initState();
+    OdooSessionManager.openWebViews.add(_keepSession);
     _prepare();
   }
+
+  @override
+  void dispose() {
+    OdooSessionManager.openWebViews.remove(_keepSession);
+    unawaited(_keepSession());
+    super.dispose();
+  }
+
+  /// Keeps the app on the id Odoo may have given this page's session.
+  Future<void> _keepSession() =>
+      OdooSessionManager.adoptWebViewSession(widget.url, widget.sessionId);
 
   /// Writes the `session_id` (and, if known, `cids`) cookies for the server's
   /// origin, then marks the screen ready.
@@ -199,7 +213,10 @@ class _OdooWebScreenState extends State<OdooWebScreen> {
             : Stack(
                 children: [
                   InAppWebView(
-                    initialUrlRequest: URLRequest(url: WebUri(widget.url)),
+                    initialUrlRequest: URLRequest(
+                      url: WebUri(widget.url),
+                      headers: OdooSessionManager.skipSessionRotationHeader,
+                    ),
                     initialSettings: InAppWebViewSettings(
                       javaScriptEnabled: true,
                       mediaPlaybackRequiresUserGesture: false,
@@ -210,7 +227,10 @@ class _OdooWebScreenState extends State<OdooWebScreen> {
                     ),
                     shouldOverrideUrlLoading: _keepOnServer,
                     onLoadStart: (c, u) => setState(() => _isLoading = true),
-                    onLoadStop: (c, u) => setState(() => _isLoading = false),
+                    onLoadStop: (c, u) {
+                      setState(() => _isLoading = false);
+                      unawaited(_keepSession());
+                    },
                     onReceivedError: (c, r, e) =>
                         setState(() => _isLoading = false),
                   ),
