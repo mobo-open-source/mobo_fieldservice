@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/const/keys/global_keys.dart';
 import 'core/providers/logout_view_model.dart';
+import 'core/routing/page_transition.dart';
+import 'core/services/device_user_agent.dart';
+import 'core/services/odoo_session_manager.dart';
 import 'core/services/session_service.dart';
+import 'features/login/pages/server_setup_screen.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/company/providers/company_provider.dart';
@@ -36,8 +42,10 @@ RouteObserver<ModalRoute<void>>();
 /// (timesheets, tasks, shifts, settings, theme, profile, company, login and
 /// session). Task and dashboard providers start loading as soon as they are
 /// created.
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before the first request, so Odoo's Devices list names this phone.
+  await DeviceUserAgent.init();
   // Running-timer notification (no-op off Android).
   TimerNotificationService.instance.init();
 
@@ -94,7 +102,10 @@ class MyApp extends StatefulWidget {
 }
 
 /// State for [MyApp]; records an app open for the review prompt.
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  /// Set when the app goes to the background, for the check on return.
+  bool _wasBackgrounded = false;
+
   /// This widget is the root of your application.
 
 
@@ -103,12 +114,46 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
+    // The server ended the session (Odoo's Preferences → Devices → Log out,
+    // a password change, its db_name changed), so the account is signed out:
+    // back to sign-in, saying why.
+    OdooSessionManager.onSessionRejected = (message) {
+      final context = navigatorKey.currentContext;
+      if (context == null) return;
+      // What the Logout button leaves behind: no timer runs on for an
+      // account that is gone.
+      LogoutViewModel.resetAccountState(context);
+      navigatorKey.currentState?.pushAndRemoveUntil(
+        dynamicRoute(context, ServerSetupScreen(initialErrorMessage: message)),
+        (route) => false,
+      );
+    };
+    WidgetsBinding.instance.addObserver(this);
     // Track app open for review system after a delay to ensure activity is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future.delayed(const Duration(seconds: 2), () {
         ReviewService().trackAppOpen();
       });
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    OdooSessionManager.onSessionRejected = null;
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _wasBackgrounded = true;
+    if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+      _wasBackgrounded = false;
+      // The session may have been ended in Odoo while the app was away
+      // (Preferences → Devices → Log out): land on sign-in now rather than
+      // at the next failed call.
+      unawaited(OdooSessionManager.verifySession());
+    }
   }
 
   /// Builds the themed [MaterialApp], rebuilt when the theme mode changes and

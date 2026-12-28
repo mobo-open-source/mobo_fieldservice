@@ -12,6 +12,7 @@ import '../core/services/odoo_session_manager.dart';
 import '../core/services/biometric_context_service.dart';
 import '../core/services/biometric_service.dart';
 import '../features/login/pages/app_lock_screen.dart';
+import '../features/login/pages/server_setup_screen.dart';
 import '../core/services/connectivity_service.dart';
 import '../core/services/timer_notification_service.dart';
 import '../shared/widgets/timer/running_timer_bar.dart';
@@ -20,6 +21,7 @@ import '../features/tasks/services/task_service.dart';
 import '../core/services/database_expiry_service.dart';
 import '../core/services/timesheet_availability_service.dart';
 import '../shared/widgets/dialogs/access_denied_dialog.dart';
+import '../shared/widgets/dialogs/app_update_alert.dart';
 import '../shared/widgets/global_network_banner.dart';
 import '../features/dashboard/provider/timesheet_provider.dart';
 import '../features/dashboard/services/timesheet_service.dart';
@@ -71,6 +73,13 @@ class HomeScaffold extends StatefulWidget {
 /// State for [HomeScaffold]; wires up lifecycle, timer-notification and tab-refresh handling.
 class _HomeScaffoldState extends State<HomeScaffold>
     with WidgetsBindingObserver {
+  /// Bumped when the avatar swaps between loading, photo and placeholder,
+  /// so a quick photo → loading → photo swap (a session ending resets the
+  /// profile) never gives the fading-out and incoming avatar the same key
+  /// ("Duplicate keys found" in the AnimatedSwitcher).
+  int _avatarSwaps = 0;
+  String? _avatarShape;
+
   /// Whether the current session belongs to a stock user, refreshed on each resume.
   bool _isStockUser = false;
 
@@ -358,9 +367,10 @@ class _HomeScaffoldState extends State<HomeScaffold>
       final isValid = await OdooSessionManager.isSessionValid();
       if (!mounted) return;
       if (!isValid) {
-        Navigator.of(
-          context,
-        ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
+        Navigator.of(context).pushAndRemoveUntil(
+          dynamicRoute(context, const ServerSetupScreen()),
+          (route) => false,
+        );
         return;
       }
 
@@ -373,10 +383,14 @@ class _HomeScaffoldState extends State<HomeScaffold>
       // snackbar.
       if (await DatabaseExpiryService.enforceOnActiveSession()) {
         if (!mounted) return;
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          '/server_setup',
+        Navigator.of(context).pushAndRemoveUntil(
+          dynamicRoute(
+            context,
+            const ServerSetupScreen(
+              initialErrorMessage: DatabaseExpiredException.message,
+            ),
+          ),
           (route) => false,
-          arguments: {'initialErrorMessage': DatabaseExpiredException.message},
         );
         return;
       }
@@ -399,9 +413,10 @@ class _HomeScaffoldState extends State<HomeScaffold>
         // going away and could end up silently not showing at all.
         await showAccessDeniedDialog(context, accessError);
         if (!mounted) return;
-        Navigator.of(
-          context,
-        ).pushNamedAndRemoveUntil('/server_setup', (route) => false);
+        Navigator.of(context).pushAndRemoveUntil(
+          dynamicRoute(context, const ServerSetupScreen()),
+          (route) => false,
+        );
         return;
       }
 
@@ -449,13 +464,17 @@ class _HomeScaffoldState extends State<HomeScaffold>
     // the Dashboard tab first, like every other bottom-nav app, and only
     // behaves like a normal back (exits) once already on Dashboard.
     final activeHomeTab = context.watch<MapProvider>().activeHomeTab;
-    return PopScope(
-      canPop: activeHomeTab == 0,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        context.read<MapProvider>().setActiveHomeTab(0);
-      },
-      child: Scaffold(body: _buildScreenWithAppBar(Container())),
+    // The update check sits on this screen: it is reached only after sign-in
+    // and the app lock, so the dialog never covers either.
+    return AppUpdateAlert(
+      child: PopScope(
+        canPop: activeHomeTab == 0,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          context.read<MapProvider>().setActiveHomeTab(0);
+        },
+        child: Scaffold(body: _buildScreenWithAppBar(Container())),
+      ),
     );
   }
 
@@ -695,13 +714,18 @@ class _HomeScaffoldState extends State<HomeScaffold>
           builder: (context, profileProvider, child) {
             final userAvatar = profileProvider.userAvatar;
             final isLoading = profileProvider.isLoading && userAvatar == null;
+            final avatarShape = '$isLoading/${userAvatar != null}';
+            if (_avatarShape != null && _avatarShape != avatarShape) {
+              _avatarSwaps++;
+            }
+            _avatarShape = avatarShape;
 
             return IconButton(
               icon: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: isLoading
                     ? SizedBox(
-                        key: const ValueKey('avatar_loading'),
+                        key: ValueKey('avatar_loading_$_avatarSwaps'),
                         width: 32,
                         height: 32,
                         child: Shimmer.fromColors(
@@ -720,7 +744,7 @@ class _HomeScaffoldState extends State<HomeScaffold>
                         ),
                       )
                     : ProfileAvatar(
-                        key: const ValueKey('avatar_ready'),
+                        key: ValueKey('avatar_ready_$_avatarSwaps'),
                         bytes: userAvatar,
                         name: profileProvider.userData?['name']?.toString(),
                         diameter: 32,

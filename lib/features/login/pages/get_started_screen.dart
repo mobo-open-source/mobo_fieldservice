@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:dots_indicator/dots_indicator.dart';
 import 'package:flutter/material.dart';
@@ -38,24 +40,29 @@ class GetStartedScreen extends StatefulWidget {
 class _GetStartedScreenState extends State<GetStartedScreen> {
   // The artwork is 1560x3376 on the Mobo red (#C03355) with the phones in
   // the upper part, leaving the bottom clear for the text and button.
+  /// Path of a slide's picture: `<name>_ios.jpg` shows iPhones, `<name>.jpg`
+  /// Android phones.
+  static String _platformImage(String name) =>
+      Platform.isIOS ? 'assets/${name}_ios.jpg' : 'assets/$name.jpg';
+
   /// Onboarding slides shown in the carousel.
-  static const _slides = [
+  static final _slides = [
     _Slide(
-      image: 'assets/01.jpg',
+      image: _platformImage('01'),
       title: 'Your Field Jobs,\nAll in One Place',
       description:
           "See today's tasks, customers and directions in one place - "
           'everything you need before you head out.',
     ),
     _Slide(
-      image: 'assets/02.jpg',
+      image: _platformImage('02'),
       title: 'Track Time\non the Go',
       description:
           'Start a timer on any job, pause when you need to, and log your '
           'hours straight to timesheets.',
     ),
     _Slide(
-      image: 'assets/03.jpg',
+      image: _platformImage('03'),
       title: 'Finish the Job\nRight on Site',
       description:
           'Check in, fill worksheets, add photos and signatures, and close '
@@ -63,10 +70,27 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
     ),
   ];
 
+  /// Width the slides are decoded at.
+  static const _imageWidth = 1080;
+
   /// Index of the slide currently displayed.
   int _current = 0;
   /// Set once Get Started was tapped so the screen is left only once.
   bool _leaving = false;
+
+  /// Decodes the slides up front so autoplay never shows a blank page.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final slide in _slides) {
+      if (slide.image == null) continue;
+      precacheImage(
+        ResizeImage.resizeIfNeeded(_imageWidth, null, AssetImage(slide.image!)),
+        context,
+        onError: (_, _) {},
+      );
+    }
+  }
 
   /// Marks onboarding as seen and replaces this screen with the server setup screen.
   ///
@@ -177,7 +201,7 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
                       child: Image.asset(
                         s.image!,
                         width: width,
-                        cacheWidth: 1080,
+                        cacheWidth: _imageWidth,
                         fit: BoxFit.fitWidth,
                         alignment: Alignment.topCenter,
                       ),

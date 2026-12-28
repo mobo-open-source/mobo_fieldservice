@@ -80,7 +80,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
             controller: _controller,
             onDetect: _onDetect,
             scanWindow: window,
-            errorBuilder: (context, error, _) => Center(
+            errorBuilder: (context, error) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Text(

@@ -176,6 +176,7 @@ class CheckInService {
         headers: {
           'Content-Type': 'application/json',
           'Cookie': 'session_id=${client.sessionId?.id ?? ''}; cids=$companyId',
+          ...OdooSessionManager.skipSessionRotationHeader,
         },
         body: jsonEncode({
           'jsonrpc': '2.0',

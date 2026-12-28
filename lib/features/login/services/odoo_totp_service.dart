@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/services/database_expiry_service.dart';
+import '../../../core/services/odoo_http_client.dart';
+import 'odoo_server_database.dart';
 
 /// Outcome of a two-factor verification attempt.
 class TotpVerifyResult {
@@ -103,7 +105,7 @@ class OdooTotpService {
   final http.Client _client;
 
   /// Creates the service, optionally with an injected [client] (useful for tests).
-  OdooTotpService({http.Client? client}) : _client = client ?? http.Client();
+  OdooTotpService({http.Client? client}) : _client = client ?? OdooHttpClient();
 
   /// Closes the underlying HTTP client.
   void dispose() => _client.close();
@@ -209,6 +211,16 @@ class OdooTotpService {
     required String username,
     required String password,
   }) async {
+    // No name: the server picks its own database, and only Odoo's login form
+    // signs in without one.
+    if (database.isEmpty) {
+      return OdooServerDatabase.startTwoFactorSession(
+        serverUrl: serverUrl,
+        login: username,
+        password: password,
+        client: _client,
+      );
+    }
     final base = _base(serverUrl);
     final primedSessionId =
         await _primeSessionDatabase(base: base, database: database);
