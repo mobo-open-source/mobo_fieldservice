@@ -43,6 +43,11 @@ class TotpPage extends StatefulWidget {
   /// Connection protocol selected during login (passed through from [LoginProvider]).
   final String protocol;
 
+  /// The half-signed-in session from signing in through Odoo's login form on
+  /// a server that picks its own database ([database] is empty then). The
+  /// code is posted on it, so the password is not sent a second time.
+  final String? pendingSessionId;
+
   const TotpPage({
     super.key,
     required this.serverUrl,
@@ -50,6 +55,7 @@ class TotpPage extends StatefulWidget {
     required this.username,
     required this.password,
     required this.protocol,
+    this.pendingSessionId,
   });
 
   @override
@@ -86,6 +92,11 @@ class _TotpPageState extends State<TotpPage> {
   @override
   void initState() {
     super.initState();
+    final handedOver = widget.pendingSessionId;
+    if (handedOver != null) {
+      _pendingSessionId = handedOver;
+      return;
+    }
     // Warm the pending session in the background so the first Authenticate
     // press doesn't pay for it. Deliberately does NOT surface an error if
     // it fails — the user hasn't done anything yet, so an error banner on
@@ -255,23 +266,30 @@ class _TotpPageState extends State<TotpPage> {
     required String sessionId,
     required Map<String, dynamic> sessionInfo,
   }) async {
+    // Empty when the server picked the database itself; the session knows it.
+    final database = widget.database.isNotEmpty
+        ? widget.database
+        : '${sessionInfo['db'] ?? ''}';
+    if (database.isEmpty) {
+      throw Exception('The server did not report its database.');
+    }
     final prefs = await SharedPreferences.getInstance();
     await SecureStorageService.instance.writeSessionId(sessionId);
     await prefs.setString('username', widget.username);
     await prefs.setString('url', widget.serverUrl);
-    await prefs.setString('database', widget.database);
+    await prefs.setString('database', database);
     await prefs.setBool('isLoggedIn', true);
     await prefs.setInt('loginTimestamp', DateTime.now().millisecondsSinceEpoch);
 
     if (!mounted) return null;
     return context.read<LoginProvider>().onLoginSuccessFromSession(
-          sessionInfo,
-          login: widget.username,
-          password2: widget.password,
-          serverUrls: widget.serverUrl,
-          databses: widget.database,
-          sessionId: sessionId,
-        );
+      sessionInfo,
+      login: widget.username,
+      password2: widget.password,
+      serverUrls: widget.serverUrl,
+      databses: database,
+      sessionId: sessionId,
+    );
   }
 
   @override

@@ -9,6 +9,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/odoo_session_manager.dart';
 import '../../../core/services/session_service.dart';
+import '../../login/services/odoo_server_database.dart';
 
 /// State holder for the signed-in user's profile.
 ///
@@ -1345,12 +1346,13 @@ class ProfileProvider extends ChangeNotifier {
   }
 
   /// Signs out through [SessionService.logout] (session, saved accounts,
-  /// passwords and session ids), then clears the remaining preferences.
+  /// passwords and session ids), then clears the remaining preferences except
+  /// the database last signed into on each server.
   Future<void> logout() async {
     try {
       await SessionService.instance.logout();
       final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
+      await OdooServerDatabase.clearPreferencesKeepingDatabases(prefs);
     } catch (e) {
       _error = 'Logout failed: $e';
       rethrow;

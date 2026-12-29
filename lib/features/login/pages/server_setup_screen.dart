@@ -1,10 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../../shared/widgets/dialogs/common_dialog.dart';
 import '../providers/login_provider.dart';
 import 'credentials_screen.dart';
 import '../../../core/routing/page_transition.dart';
@@ -100,78 +97,38 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
 
   /// Handle database field animation when databases are fetched
   void _handleDatabaseFetch(LoginProvider provider) {
-    if (provider.urlCheck && provider.dropdownItems.isNotEmpty) {
-
+    if (!provider.databaseSettled &&
+        provider.urlCheck &&
+        provider.dropdownItems.isNotEmpty) {
       _databaseFadeController.forward();
-    } else if (!provider.urlCheck || provider.dropdownItems.isEmpty) {
+    } else {
       _databaseFadeController.reverse();
     }
   }
 
   /// Navigate to credentials screen
-  Future<void> _goToCredentials(LoginProvider provider) async {
+  void _goToCredentials(LoginProvider provider) {
     final url = provider.getFullUrl();
-    if (!await _confirmInsecureServer(url)) return;
-    if (!mounted) return;
     Navigator.push(
       context,
       dynamicRoute(
         context,
         CredentialsScreen(
           url: url,
-          database: provider.database!,
+          // Empty when the server picks its own: resolved at sign-in.
+          database: provider.serverPicksDatabase ? '' : provider.database!,
+          serverPicksDatabase: provider.serverPicksDatabase,
           isAddingAccount: widget.isAddingAccount,
         ),
       ),
     );
   }
 
-  /// Preference key of the plain-HTTP servers the user has accepted.
-  static const _acceptedInsecureServersKey = 'accepted_insecure_servers';
-
-  /// For a plain `http://` [url], asks the user to accept that the password
-  /// and data will travel unencrypted before the password can be entered.
-  ///
-  /// The answer is remembered per server, so signing in again to the same
-  /// server doesn't ask twice. Returns true for `https://` servers and for an
-  /// accepted `http://` server.
-  Future<bool> _confirmInsecureServer(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'http') return true;
-
-    final origin = '${uri.scheme}://${uri.authority}';
-    final prefs = await SharedPreferences.getInstance();
-    final accepted =
-        prefs.getStringList(_acceptedInsecureServersKey) ?? const <String>[];
-    if (accepted.contains(origin)) return true;
-    if (!mounted) return false;
-
-    final confirmed = await CommonDialog.confirm(
-      context,
-      title: 'Connection not secure',
-      message:
-          '${uri.authority} uses HTTP, so your password and all data are sent '
-          'unencrypted and can be read by anyone on the same network. '
-          'Continue only if this server is on a network you trust.',
-      confirmText: 'I Understand',
-      cancelText: 'Cancel',
-      icon: HugeIcons.strokeRoundedAlert02,
-      centered: true,
-    );
-    if (confirmed != true) return false;
-
-    await prefs.setStringList(
-      _acceptedInsecureServersKey,
-      [...accepted, origin],
-    );
-    return true;
-  }
-
   /// Check if user can proceed to credentials
   bool _canProceedToCredentials(LoginProvider provider) {
     return provider.urlController.text.trim().isNotEmpty &&
-        provider.database != null &&
-        provider.database!.isNotEmpty &&
+        (provider.serverPicksDatabase ||
+            (provider.database != null && provider.database!.isNotEmpty)) &&
         !provider.isLoadingDatabases &&
         provider.urlCheck;
   }
@@ -229,6 +186,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                       onSuggestionSelected: (String selection) {
                         // Use the new helper method to separate protocol and domain
                         provider.setUrlFromFullUrl(selection);
+                        provider.clearSettledDatabase();
             
                         // Immediately seed this URL into history so it persists for future launches
                         provider.seedUrlToHistory(selection);
@@ -244,8 +202,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
             
                         if (domain.trim().isNotEmpty) {
                           _urlDebounce?.cancel();
-                          if (!provider.isLoadingDatabases &&
-                              provider.isValidUrl(domain)) {
+                          if (provider.isValidUrl(domain)) {
                             setState(() {
                               dbHasError = false;
                               inlineError = null;
@@ -265,20 +222,14 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                         selectedProtocol: provider.selectedProtocol,
                         isLoading: provider.isLoadingDatabases,
                         onProtocolAutoDetected: () {
-                          // A full URL with protocol was typed/pasted; trigger immediate DB fetch
-                          // Normalize current field state and run fetch without requiring suggestion selection
+                          // A full URL with protocol was typed/pasted: normalize the field state.
+                          // onChanged follows with the bare address, and looks it up.
                           setState(() {
                             _awaitingSuggestionSelection = false;
                             inlineError = null;
                             dbHasError = false;
                             _shouldValidate = false;
                           });
-                          _urlDebounce?.cancel();
-                          final trimmed = provider.urlController.text.trim();
-                          if (trimmed.isNotEmpty && provider.isValidUrl(trimmed)) {
-                            provider.formKey.currentState?.validate();
-                            provider.fetchDatabaseList();
-                          }
                         },
                         autovalidateMode: _shouldValidate
                             ? AutovalidateMode.onUserInteraction
@@ -312,6 +263,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
             
                           // Debounced auto-fetch of databases
                           _urlDebounce?.cancel();
+                          provider.clearSettledDatabase();
                           final trimmed = val.trim();
                           if (trimmed.isEmpty) {
                             provider.fetchDatabaseList();
@@ -337,7 +289,11 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           }
                         },
                         onProtocolChanged: (protocol) {
+                          if (inlineError != null) {
+                            setState(() => inlineError = null);
+                          }
                           provider.setProtocol(protocol);
+                          provider.clearSettledDatabase();
                           // Re-fetch databases when protocol changes if URL is valid
                           final trimmed = provider.urlController.text.trim();
                           if (trimmed.isNotEmpty &&
@@ -355,15 +311,6 @@ class _ServerSetupScreenState extends State<ServerSetupScreen>
                           }
                         },
                       ),
-                    ),
-                    // Plain-HTTP servers are allowed only on a LAN or VPN
-                    // (see ServerUrlPolicy); the password then travels
-                    // unencrypted.
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: provider.selectedProtocol == 'http://'
-                          ? const _InsecureConnectionWarning()
-                          : const SizedBox.shrink(),
                     ),
                     const SizedBox(height: 16),
             
@@ -809,43 +756,6 @@ class _CustomAutocompleteFieldState extends State<_CustomAutocompleteField> {
       child: Focus(
         focusNode: _focusNode,
         child: widget.child,
-      ),
-    );
-  }
-}
-
-/// Notice shown under the server address when it uses plain `http://`:
-/// the connection, including the password, is not encrypted.
-class _InsecureConnectionWarning extends StatelessWidget {
-  /// Creates the warning.
-  const _InsecureConnectionWarning();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            size: 16,
-            color: AppColors.statusOrange,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'This connection is not secure (HTTP): your password and data '
-              'are sent unencrypted. HTTP is accepted only for servers on a '
-              'local network or VPN; use HTTPS for anything else.',
-              style: GoogleFonts.manrope(
-                fontSize: 12,
-                height: 1.35,
-                color: AppColors.statusOrange,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
